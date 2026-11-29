@@ -3835,5 +3835,6 @@ window.ACC_EN = {
 "✓ لديك أحدث نسخة": "✓ You have the latest version",
 "يتوفر تحديث أحدث — اضغط «تحديث البرنامج»": "A newer update is available — tap “Update the app”",
 "لا يوجد اتصال بالإنترنت للتحقق": "No internet connection to check",
-"تعذّر التحقق الآن، حاول لاحقاً": "Couldn't check now, try later"
+"تعذّر التحقق الآن، حاول لاحقاً": "Couldn't check now, try later",
+"تاريخ أو فترة محددة": "A date or a period"
 };
