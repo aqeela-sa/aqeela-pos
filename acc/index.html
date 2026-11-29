@@ -6324,15 +6324,16 @@ function bankStmt(){
     if (t.date < lo) lo = t.date; if (t.date > hi) hi = t.date;
   });
   by.forEach(o => { o.gross = r2(o.gross); o.fee = r2(o.fee); o.net = r2(o.net); o.posFee = r2(sumBy(o.tx.filter(t => t.kind === "mada" || t.kind === "card"), t => n(t.fee))); });
-  /* end-of-day balance = the day's opening + every movement of the day. Statements downloaded at different times list a day's
-     movements in different orders, with different running balances, and a download can be partial, so no single row's balance
-     is the day's last; the sum of the movements is. The opening comes from the day's own rows: in each download, the first row
-     listed for the day, less its own amount (the downloads agree on it; the most common value is used). */
+  /* end-of-day balance. Downloads list a day's movements in different orders and can be partial, so the last row saved is not
+     always the day's last. The day's opening (in each download, its first row of the day less that row's amount) plus all the
+     day's movements gives the end of the day; it is used when one of the day's rows shows that very balance (so it is confirmed
+     by the bank), otherwise the last row saved, as before. */
   by.forEach(o => {
-    const G = new Map(); o.tx.forEach(t => { const g = t.imported || ""; if (!G.has(g) || n(t.ord) < n(G.get(g).ord)) G.set(g, t); });
-    const cand = new Map(); [...G.values()].forEach(t => { const v = r2(n(t.bal) - n(t.cr) + n(t.dr)); cand.set(v, (cand.get(v) || 0) + 1); });
-    const open = [...cand.entries()].sort((a, b) => b[1] - a[1])[0][0];
-    o.bal = r2(open + sumBy(o.tx, t => n(t.cr)) - sumBy(o.tx, t => n(t.dr)));
+    const last = o.tx[o.tx.length - 1], G = new Map();
+    o.tx.forEach(t => { const g = t.imported || ""; if (!G.has(g) || n(t.ord) < n(G.get(g).ord)) G.set(g, t); });
+    const sum = r2(sumBy(o.tx, t => n(t.cr)) - sumBy(o.tx, t => n(t.dr)));
+    const ok = [...G.values()].map(t => r2(n(t.bal) - n(t.cr) + n(t.dr) + sum)).find(v => o.tx.some(t => Math.abs(n(t.bal) - v) < 0.005));
+    o.bal = ok != null ? ok : n(last.bal);
   });
   /* days inside the statement with no movement keep the previous balance */
   let prev = null; for (let d = lo; d <= hi; d = addDays(d, 1)){ if (by.has(d)) prev = by.get(d).bal; else by.set(d, {gross:0, fee:0, posFee:0, net:0, atm:0, out:0, in:0, bal:prev, tx:[]}); }
@@ -6360,15 +6361,9 @@ function btEod(B, d){ return B && B.by.has(d) ? B.by.get(d).bal : null; }
    change between downloads (a statement downloaded mid-day is partial, and the bank re-orders a day later), so they are not part
    of the match. A download never removes movements saved before: a partial download (some days only list part of their rows)
    once made earlier movements disappear. Matching is one-to-one, so two real movements that look alike are both kept. */
-/* the statement's movements in use: the saved ones, plus any that an older version of the import had set aside when a later,
-   partial download did not list them (a movement that the later download does list, by content, stays set aside) */
-function btLive(){
-  const all = (S.raw && S.raw.bankTx) || S.bankTx || [], live = all.filter(t => !t.deleted), left = new Map(), got = new Set();
-  live.forEach(t => { const k = btCk(t); left.set(k, (left.get(k) || 0) + 1); });
-  const back = all.filter(t => t.deleted && t.supersededBy).filter(t => { const k = btCk(t), c = left.get(k) || 0; if (c > 0){ left.set(k, c - 1); return false; } if (got.has(k)) return false; got.add(k); return true; });
-  return back.length ? [...live, ...back] : live;
-}
-const btCk = t => [t.date, r2(n(t.dr)), r2(n(t.cr)), String(t.det || "").slice(0, 160)].join("|");
+/* the statement's movements in use */
+function btLive(){ return (S.bankTx || []).filter(t => !t.deleted); }
+const btCk = t => [t.date, r2(n(t.dr)), r2(n(t.cr))].join("|");
 function btFresh(parsed){
   const left = new Map(); btLive().forEach(t => { const k = btCk(t); left.set(k, (left.get(k) || 0) + 1); });
   return parsed.filter(t => { const k = btCk(t), c = left.get(k) || 0; if (c > 0){ left.set(k, c - 1); return false; } return true; });
