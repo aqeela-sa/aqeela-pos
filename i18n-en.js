@@ -1232,5 +1232,6 @@ window.AQ_EN = {
 "جاهزة من المطبخ:": "Ready from the kitchen:",
 "شاشة الزبائن": "Customer screen",
 "الخروج من شاشة الزبائن": "Leave the customer screen",
-"اضغط «ابدأ» لتشغيل نغمة «جاهز» وإبقاء الشاشة مضيئة.": "Tap “Start” to turn on the “Ready” chime and keep the screen awake."
+"اضغط «ابدأ» لتشغيل نغمة «جاهز» وإبقاء الشاشة مضيئة.": "Tap “Start” to turn on the “Ready” chime and keep the screen awake.",
+"هامش الربح": "Profit margin"
 };

@@ -680,7 +680,7 @@ function cmpTable(L, Lp, R) {
 function kpiCard(o) {
   const ser = [{ name: st.cmp && o.ps ? "الفترة الحالية" : o.t, color: o.color || "#C1121F", values: o.s }]; if (st.cmp && o.ps) ser.push({ name: st.cmpR ? rLab(...st.cmpR) : "الفترة السابقة", color: "#A1A1AA", values: o.ps, dash: 1 });
   return `<div class="cx-card ${o.span || ""}"><div class="cx-ch"><h3>${o.t}</h3>${o.go ? `<button class="cx-link" data-go="${o.go}">عرض التقرير</button>` : ""}</div>
-    <div class="cx-val">${o.html}</div>${deltaHtml(o.v, o.pv, o.inv)}${o.s ? chart({ kind: "line", labels: o.B.labels, tips: o.B.tips, series: ser, f: o.f }) : ""}${st.cmp && o.ps && LEG ? `<div class="cx-leg2"><span><i></i>${LEG[0]}</span><span><i class="d"></i>${LEG[1]}</span></div>` : ""}</div>`;
+    <div class="cx-val${o.vc ? " " + o.vc : ""}">${o.html}</div>${o.note || ""}${deltaHtml(o.v, o.pv, o.inv)}${o.s ? chart({ kind: "line", labels: o.B.labels, tips: o.B.tips, series: ser, f: o.f }) : ""}${st.cmp && o.ps && LEG ? `<div class="cx-leg2"><span><i></i>${LEG[0]}</span><span><i class="d"></i>${LEG[1]}</span></div>` : ""}</div>`;
 }
 function dashGen(L, Lp, R) {
   const B = buckets(L, R), ok = L.filter(isOk), okp = Lp.filter(isOk), vd = L.filter(o => isVoid(o)), vdp = Lp.filter(o => isVoid(o)), a = agg(L), p = st.cmp ? scaleAgg(agg(likeFor(Lp, R)), CMPK) : {};
@@ -696,8 +696,8 @@ function dashGen(L, Lp, R) {
   $("#dbody").innerHTML = `<div class="cx-grid">
     ${st.cmp ? cmpTable(L, Lp, R) : ""}
     ${kpiCard({ t: "الطلبات", v: a.n, pv: p.n, html: `<span class="num">${ni(a.n)}</span>`, s: S(ok, () => 1), ps: st.cmp ? SP(okp, () => 1) : null, B, f: "int", go: "orders" })}
-    ${kpiCard({ t: "صافي المبيعات", v: a.net, pv: p.net, html: sar(a.net), s: S(ok, o => o.total), ps: st.cmp ? SP(okp, o => o.total) : null, B, go: "sales" })}
-    ${kpiCard({ t: "مجمل الربح", v: a.gp, pv: p.gp, html: sar(a.gp), s: S(ok, o => o.total - costOf(o)), ps: st.cmp ? SP(okp, o => o.total - costOf(o)) : null, B, go: "sales", color: "#15803D" })}
+    ${kpiCard({ t: "صافي المبيعات", vc: "big", v: a.net, pv: p.net, html: sar(a.net), s: S(ok, o => o.total), ps: st.cmp ? SP(okp, o => o.total) : null, B, go: "sales" })}
+    ${kpiCard({ t: "مجمل الربح", vc: "gp", note: a.net ? `<div class="cx-vnote">هامش الربح <b class="num">${pct(a.gp / a.net * 100)}</b> من صافي المبيعات</div>` : "", v: a.gp, pv: p.gp, html: sar(a.gp), s: S(ok, o => o.total - costOf(o)), ps: st.cmp ? SP(okp, o => o.total - costOf(o)) : null, B, go: "sales", color: "#15803D" })}
     ${kpiCard({ t: "متوسط الطلب", v: a.avg, pv: p.avg, html: sar(a.avg), s: S(ok, o => o.total, "zero"), ps: st.cmp ? SP(okp, o => o.total, "zero") : null, B, go: "sales", color: "#1F4E9E" })}
     ${kpiCard({ t: "مبلغ الخصم", v: a.disc, pv: p.disc, inv: 1, html: sar(a.disc), s: S(ok, o => o.discount?.amount || 0), ps: st.cmp ? SP(okp, o => o.discount?.amount || 0) : null, B, go: "disc", color: "#B45309" })}
     ${kpiCard({ t: "مبلغ الإلغاء", v: a.vT, pv: p.vT, inv: 1, html: sar(a.vT), s: S(vd, o => o.total), ps: st.cmp ? SP(vdp, o => o.total) : null, B, go: "disc", color: "#6B7280" })}

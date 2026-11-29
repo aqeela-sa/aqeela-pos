@@ -94,6 +94,10 @@
 .cx-link:hover{text-decoration:underline}
 .cx-val{font-size:34px;font-weight:500;line-height:1.25;letter-spacing:-.3px;margin-top:4px}
 .cx-val small{font-size:15px;color:var(--mut);font-weight:500;margin-inline-start:4px}
+/* net sales is the headline figure; gross profit is smaller and green, with its margin, so the two are never confused */
+.cx-val.big{font-size:42px;font-weight:600}
+.cx-val.gp{font-size:26px;font-weight:600;color:#15803D}.cx-val.gp small{font-size:13px}
+.cx-vnote{font-size:13px;color:var(--mut);margin-top:2px}.cx-vnote b{color:#15803D;font-weight:600}
 .cx-dl{display:flex;align-items:center;gap:8px;min-height:22px;font-size:13px;color:var(--mut);margin-top:2px}
 .cx-dl b{font-weight:700;font-size:13px;padding:1px 8px;border-radius:999px}
 .cx-dl b.up{background:var(--okbg);color:var(--ok)}.cx-dl b.dn{background:var(--badbg);color:var(--bad)}.cx-dl b.eq{background:var(--line2);color:var(--mut)}
@@ -237,6 +241,7 @@
   .cx-grid{grid-template-columns:1fr}.cx-card.s2{grid-column:auto}
   .cx-card{padding:18px}
   .cx-val{font-size:30px}
+  .cx-val.big{font-size:38px}.cx-val.gp{font-size:24px}
   .cx-donut svg{width:140px;height:140px;flex-basis:140px}
   .cx-tabs{gap:20px;overflow-x:auto}
   .cx-ctl .cx-seg{flex:1 1 100%;min-width:0;overflow-x:auto;scrollbar-width:none}.cx-ctl .cx-seg::-webkit-scrollbar{display:none}
