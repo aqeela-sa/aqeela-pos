@@ -6311,7 +6311,7 @@ function btParse(text){
 function btHash(s){ let h1 = 0x811c9dc5, h2 = 0; for (let i = 0; i < s.length; i++){ const c = s.charCodeAt(i); h1 = Math.imul(h1 ^ c, 16777619) >>> 0; h2 = (h2 * 31 + c) >>> 0; } return h1.toString(36) + h2.toString(36); }
 /* statement facts per day, and the range the statement drives */
 function bankStmt(){
-  const L = (S.bankTx || []).filter(t => !t.deleted);
+  const L = btLive();
   if (!L.length) return null;
   const by = new Map(); let lo = "9999", hi = "";
   L.slice().sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : n(a.seq) - n(b.seq)).forEach(t => {
@@ -6320,10 +6320,20 @@ function bankStmt(){
     else if (t.kind === "fee") o.fee += n(t.fee || t.dr);
     else if (t.kind === "atm") o.atm += n(t.dr); else if (t.kind === "out") o.out += n(t.dr); else if (t.kind === "in") o.in += n(t.cr);
     else { o.out += n(t.dr); o.in += n(t.cr); }
-    o.bal = n(t.bal); o.tx.push(t); by.set(t.date, o);
+    o.tx.push(t); by.set(t.date, o);
     if (t.date < lo) lo = t.date; if (t.date > hi) hi = t.date;
   });
   by.forEach(o => { o.gross = r2(o.gross); o.fee = r2(o.fee); o.net = r2(o.net); o.posFee = r2(sumBy(o.tx.filter(t => t.kind === "mada" || t.kind === "card"), t => n(t.fee))); });
+  /* end-of-day balance = the day's opening + every movement of the day. Statements downloaded at different times list a day's
+     movements in different orders, with different running balances, and a download can be partial, so no single row's balance
+     is the day's last; the sum of the movements is. The opening comes from the day's own rows: in each download, the first row
+     listed for the day, less its own amount (the downloads agree on it; the most common value is used). */
+  by.forEach(o => {
+    const G = new Map(); o.tx.forEach(t => { const g = t.imported || ""; if (!G.has(g) || n(t.ord) < n(G.get(g).ord)) G.set(g, t); });
+    const cand = new Map(); [...G.values()].forEach(t => { const v = r2(n(t.bal) - n(t.cr) + n(t.dr)); cand.set(v, (cand.get(v) || 0) + 1); });
+    const open = [...cand.entries()].sort((a, b) => b[1] - a[1])[0][0];
+    o.bal = r2(open + sumBy(o.tx, t => n(t.cr)) - sumBy(o.tx, t => n(t.dr)));
+  });
   /* days inside the statement with no movement keep the previous balance */
   let prev = null; for (let d = lo; d <= hi; d = addDays(d, 1)){ if (by.has(d)) prev = by.get(d).bal; else by.set(d, {gross:0, fee:0, posFee:0, net:0, atm:0, out:0, in:0, bal:prev, tx:[]}); }
   const st = S.settings, delay = Math.max(0, parseInt(st.delayDays) || 0);
@@ -6346,10 +6356,22 @@ function btEod(B, d){ return B && B.by.has(d) ? B.by.get(d).bal : null; }
 /* movements already saved for the days a new statement covers, that the new statement does not contain as-is:
    a statement downloaded mid-day is partial, and the bank re-orders that day later (so balances, and with them the ids, change).
    The newer statement is complete for every day it covers, so it replaces them instead of adding them twice. */
-function btStale(parsed){
-  if (!parsed.length) return [];
-  const ids = new Set(parsed.map(t => t.id)), ds = parsed.map(t => t.date).sort(), lo = ds[0], hi = ds[ds.length - 1];
-  return (S.bankTx || []).filter(t => !t.deleted && t.date >= lo && t.date <= hi && !ids.has(t.id));
+/* A movement is the same movement in any download when its date, amounts and details match: the running balance and the order
+   change between downloads (a statement downloaded mid-day is partial, and the bank re-orders a day later), so they are not part
+   of the match. A download never removes movements saved before: a partial download (some days only list part of their rows)
+   once made earlier movements disappear. Matching is one-to-one, so two real movements that look alike are both kept. */
+/* the statement's movements in use: the saved ones, plus any that an older version of the import had set aside when a later,
+   partial download did not list them (a movement that the later download does list, by content, stays set aside) */
+function btLive(){
+  const all = (S.raw && S.raw.bankTx) || S.bankTx || [], live = all.filter(t => !t.deleted), left = new Map(), got = new Set();
+  live.forEach(t => { const k = btCk(t); left.set(k, (left.get(k) || 0) + 1); });
+  const back = all.filter(t => t.deleted && t.supersededBy).filter(t => { const k = btCk(t), c = left.get(k) || 0; if (c > 0){ left.set(k, c - 1); return false; } if (got.has(k)) return false; got.add(k); return true; });
+  return back.length ? [...live, ...back] : live;
+}
+const btCk = t => [t.date, r2(n(t.dr)), r2(n(t.cr)), String(t.det || "").slice(0, 160)].join("|");
+function btFresh(parsed){
+  const left = new Map(); btLive().forEach(t => { const k = btCk(t); left.set(k, (left.get(k) || 0) + 1); });
+  return parsed.filter(t => { const k = btCk(t), c = left.get(k) || 0; if (c > 0){ left.set(k, c - 1); return false; } return true; });
 }
 function openBankImport(){
   $("#sheet").innerHTML = `<div class="entry bt-imp"><h3 style="margin:0">استيراد كشف حساب البنك</h3>
@@ -6362,7 +6384,7 @@ function openBankImport(){
   $("#bt_file").onchange = async e => {
     const f = e.target.files[0]; if (!f) return;
     try { parsed = btParse(await f.text()); } catch(err){ $("#bt_prev").innerHTML = `<div class="note warn">${esc(err.message || "تعذّرت قراءة الملف")}</div>`; return; }
-    const have = new Set((S.bankTx || []).map(t => t.id)), fresh = parsed.filter(t => !have.has(t.id)), stale = btStale(parsed);
+    const fresh = btFresh(parsed);
     const cnt = k => parsed.filter(t => t.kind === k).length, sum = (k, f) => sumBy(parsed.filter(t => t.kind === k), f);
     $("#bt_prev").innerHTML = `<div class="bt-sum">
       <div><span>الفترة</span><b class="num">${dmy(parsed[0].date)} – ${dmy(parsed[parsed.length - 1].date)}</b></div>
@@ -6371,19 +6393,17 @@ function openBankImport(){
       <div><span>سحب صراف</span><b class="num">${fmt(sum("atm", t => t.dr))}</b><small>${cnt("atm")} عملية</small></div>
       <div><span>حوالات صادرة / واردة</span><b class="num">${fmt(sum("out", t => t.dr))} / ${fmt(sum("in", t => t.cr))}</b></div>
       <div><span>الرصيد آخر الكشف</span><b class="num">${fmt(parsed[parsed.length - 1].bal)}</b></div></div>`;
-    if (stale.length) $("#bt_prev").insertAdjacentHTML("beforeend", `<div class="note">سيحل هذا الكشف محل <b class="num">${stale.length}</b> حركة مرفوعة سابقاً لأيام يغطيها (${[...new Set(stale.map(t => dmy(t.date)))].join("، ")})، حتى لا تُحسب مرتين.</div>`);
-    $("#bt_go").disabled = !(fresh.length || stale.length) || !S.canEdit; if (!fresh.length && !stale.length) $("#bt_prev").insertAdjacentHTML("beforeend", '<p class="small muted">كل حركات هذا الكشف مرفوعة سابقاً.</p>');
+    $("#bt_go").disabled = !fresh.length || !S.canEdit; if (!fresh.length) $("#bt_prev").insertAdjacentHTML("beforeend", '<p class="small muted">كل حركات هذا الكشف مرفوعة سابقاً.</p>');
   };
   $("#bt_go").onclick = async () => {
-    const have = new Set((S.bankTx || []).map(t => t.id)), base = Math.max(0, ...(S.bankTx || []).map(t => n(t.seq))) + 1;
-    const fresh = parsed.filter(t => !have.has(t.id)), stale = btStale(parsed); if (!fresh.length && !stale.length) return;
-    $("#bt_go").disabled = true; let ok = 0, rep = 0;
+    const base = Math.max(0, ...(S.bankTx || []).map(t => n(t.seq))) + 1;
+    const fresh = btFresh(parsed); if (!fresh.length) return;
+    $("#bt_go").disabled = true; let ok = 0;
     const imp = new Date().toISOString();
-    for (const t of fresh){ try { await S.db.doc("bankTx/" + t.id).set({...t, seq: base + t.ord, imported: imp, by: S.uid || ""}); ok++; } catch(e){} }
-    /* only once the new movements are saved, so a failed upload never leaves those days empty */
-    if (ok === fresh.length) for (const t of stale){ const {id, ...r} = t; try { await S.db.doc("bankTx/" + id).set({...r, deleted:true, deletedAt: imp, supersededBy: imp}); rep++; } catch(e){} }
+    /* a movement that an earlier download had set aside (same id) comes back as it is */
+    for (const t of fresh){ const {id, ...r} = t; try { await S.db.doc("bankTx/" + id).set({...r, seq: base + t.ord, imported: imp, by: S.uid || ""}); ok++; } catch(e){} }
     if (!S.settings.bankStmtFrom){ const B = bankStmt(); if (B){ const base2 = {...S.settings}; delete base2.id; try { await setSettingsDoc({...base2, bankStmtFrom: B.from, ...stamp()}); } catch(e){} } }
-    toast(`تم استيراد ${ok} حركة${rep ? ` واستبدال ${rep} حركة سابقة` : ""}`); closeModal(); S.reconTab = "stmt"; render();
+    toast(`تم استيراد ${ok} حركة`); closeModal(); S.reconTab = "stmt"; render();
   };
 }
 /* day-by-day matching */
