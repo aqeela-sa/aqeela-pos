@@ -482,3 +482,14 @@ body{background:var(--page)}
 @media (max-aspect-ratio:1/1){.brd{font-size:2vw}.brd-m{grid-template-columns:1fr;grid-template-rows:1fr 1fr}.brd-f{flex-direction:column;gap:.3vw;font-size:2vw}
   .brd-h img{width:7vw;height:7vw}.brd-t b{font-size:3.6vw}.brd-t span{font-size:2vw}.brd-clk{font-size:4vw}.brd-c h2{font-size:4vw}.brd-c h2 small{font-size:2.2vw}
   .bt b{font-size:6vw}.bt{min-height:11vw}.brd-c.br .bt b{font-size:9vw}.brd-c.br .bt{min-height:15vw}.bt small{font-size:1.8vw}.brd-c.br .bt small{font-size:2vw}}
+.ln-nl{display:block}
+.nfree{width:100%;min-height:84px;resize:vertical;font:inherit;font-size:17px;line-height:1.6;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:#fff}
+.nprev{margin-top:6px;font-size:14px;font-weight:600;color:#1F4E9E;line-height:1.55}.nprev:empty{display:none}
+/* صرف من الدرج: بنود */
+.pv-t{display:grid;gap:8px}.pv-h,.pv-r{display:grid;grid-template-columns:1fr 130px 40px;gap:8px;align-items:center}
+.pv-h{font-size:13px;color:var(--mut);font-weight:600;padding:0 2px}
+.pv-r input{height:48px;font-size:17px}.pv-r .pv-x{height:40px;width:40px;border-radius:10px;border:1px solid var(--line);background:#fff;color:var(--bad);font-size:20px;line-height:1;cursor:pointer}
+.pv-add{margin-top:4px;align-self:start}
+.pv-tot{display:flex;justify-content:space-between;align-items:center;margin-top:12px;padding:12px 14px;border-radius:12px;background:#18181B;color:#fff;font-size:17px;font-weight:700}.pv-tot b{font-size:24px}
+.pv-q{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 10px}.pv-q button{border:1px solid var(--line);background:#fff;border-radius:999px;padding:6px 12px;font:inherit;font-size:14px;cursor:pointer}
+@media (max-width:520px){.pv-h,.pv-r{grid-template-columns:1fr 100px 40px}}

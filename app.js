@@ -4,7 +4,7 @@
 import * as F from "./fb.js";
 import { firebaseConfig } from "./firebase-config.js";
 
-const VERSION = "2.16.2";
+const VERSION = "2.17.0";
 /* the screen language (per device): Arabic or English; the receipt and kitchen ticket stay Arabic */
 const isEn = () => !!(window.aqLang && window.aqLang() === "en");
 const langLink = id => `<button type="button" class="link" id="${id}" data-noi18n style="color:var(--mut);font-size:14px">${isEn() ? "العربية" : "English"}</button>`;
@@ -61,6 +61,11 @@ const INGREDIENTS = ["ثوم", "طحينة", "سبايسي", "بطاطس", "كا
 const DEFAULT_NOTES = INGREDIENTS.flatMap(x => [`بدون ${x}`, `زيادة ${x}`]);
 const noteList = () => (S.config?.notes?.length ? S.config.notes : DEFAULT_NOTES);
 const hasNotes = l => (l.notes && l.notes.length) || l.note;
+/* a written note is a list of instructions, one per line: «زياده لحم بدون مخلل زيادة تحمير» → three lines. Lines the cashier typed
+   stay as typed; a long line is also split before each زيادة / بدون / بلا / إضافة / اكسترا / دبل, so older one-line notes read the same way */
+const NOTE_KW = /\s+(?=(?:زياده|زيادة|بزيادة|بدون|بدوون|بلا|من غير|إضافة|اضافة|اضافه|إضافه|اكسترا|اكستر|دبل)(?:\s|$))/;
+const splitNote = t => String(t || "").split(/\n+/).flatMap(x => x.split(NOTE_KW)).map(x => x.trim()).filter(Boolean);
+const lineNotes = l => [...(l.notes || []), ...splitNote(l.note)];
 const DEFAULT_CONFIG = {
   cutoff: 4,
   store: { name: "شاورما العقيله", address: "القطيف – الإسكان – شارع زين العابدين", phone: "0549801873", thanks: "شكراً لزيارتكم" },
@@ -459,11 +464,11 @@ function drawCart() {
       <button class="c-ib ${pk ? "has" : ""}" id="pkl" title="الطلبات المعلّقة" ${pk ? "" : "disabled"}>${ic("pause")}${pk ? `<b class="num">${pk}</b>` : ""}</button>
       <button class="c-ib danger" id="clr" title="تفريغ الطلب" ${dis}>${ic("trash")}</button></div>
     <div class="c-type ${L.length && !S.cart.type ? "need" : ""}">${TYPES.map(([k, l]) => `<button data-t="${k}" class="${S.cart.type === k ? "on" : ""} ${k}">${ic(TYPE_IC[k])}${l}</button>`).join("")}</div>
-    <div class="lines" id="lines">${L.length ? L.map(l => { const on = S.cart.sel === l.key, nt = [...(l.notes || []), ...(l.note ? [l.note] : [])];
+    <div class="lines" id="lines">${L.length ? L.map(l => { const on = S.cart.sel === l.key, nt = lineNotes(l);
       return `<div class="ln ${on ? "sel" : ""}" data-l="${l.key}">
         <div class="ln-m"><span class="ln-q num">${l.qty}</span><div class="ln-n"><b>${esc(l.name)}</b>${l.qty > 1 || l.mods.length ? `<small><span class="num">${m2(l.price)}</span> للحبة</small>` : ""}</div><b class="ln-p num">${m2(lineTotal(l))}</b></div>
         ${l.mods.length ? `<div class="ln-x">${l.mods.map((m, i) => `<span>+ ${esc(m.name)} <span class="num">${m2(m.price)}</span>${on ? `<button data-rm="${l.key}:${i}" aria-label="حذف الإضافة">${ic("close")}</button>` : ""}</span>`).join("")}</div>` : ""}
-        ${nt.length ? `<div class="ln-nt">${ic("note")}<span>${nt.map(esc).join(" · ")}</span></div>` : ""}
+        ${nt.length ? `<div class="ln-nt">${ic("note")}<span>${nt.map(t => `<span class="ln-nl">${esc(t)}</span>`).join("")}</span></div>` : ""}
         ${on ? `<div class="ln-a"><div class="stp"><button data-dec="${l.key}" aria-label="إنقاص">${ic("remove")}</button><span class="num">${l.qty}</span><button data-inc="${l.key}" aria-label="زيادة">${ic("add")}</button></div>
           <button class="nt ${nt.length ? "on" : ""}" data-nt="${l.key}">${ic("note")}ملاحظة</button><button class="del" data-del="${l.key}" aria-label="حذف الصنف">${ic("trash")}</button></div>` : ""}</div>`; }).join("")
       : `<div class="empty c-empty">${ic("cart")}<b>السلة فارغة</b><span>اضغط على الأصناف لإضافتها${lk ? `<br><b class="lkt">بأسعار ${tName(S.cart.type)}</b>` : ""}</span></div>`}</div>
@@ -1025,14 +1030,18 @@ function openNotes(key) {
   modal(`${mh(`ملاحظات: ${esc(l.name)}${l.qty > 1 ? ` <span class="muted small">(<span class="num">${l.qty}</span> حبات)</span>` : ""}`)}<div class="mdl-b">
     ${rows.size ? `<div class="ntab" style="--n:${cols.length}">${[...rows].map(([ing, v]) => `<div class="nr"><b>${esc(ing)}</b>${cols.map(c => v[c] ? `<button data-n="${esc(v[c])}" class="${sel.has(v[c]) ? "on" : ""} ${c === "بدون" ? "no" : "more"}">${esc(c)}</button>` : "<span></span>").join("")}</div>`).join("")}</div>` : ""}
     ${other.length ? `<h4 class="nh">أخرى</h4><div class="nchips">${other.map(btn).join("")}</div>` : ""}
-    <div class="f" style="margin-top:14px"><label for="nfree">ملاحظة مكتوبة (اختياري)</label><input id="nfree" maxlength="60" value="${esc(l.note || "")}" placeholder="مثال: الخبز محمّص زيادة"></div>
+    <div class="f" style="margin-top:14px"><label for="nfree">ملاحظة مكتوبة (اختياري) <span class="muted small">— كل ملاحظة في سطر</span></label><textarea id="nfree" rows="3" maxlength="200" class="nfree" placeholder="مثال:&#10;زيادة لحم&#10;بدون مخلل">${esc(splitNote(l.note).join("\n"))}</textarea>
+      <div class="nprev" id="nprev"></div></div>
     <p class="small muted" style="margin:0">الملاحظات مجانية وتُطبع في ورقة المطبخ.${l.qty > 1 ? ` تشمل الـ <span class="num">${l.qty}</span> حبات؛ لحبة واحدة فقط أنقص الكمية وأضف الصنف مرة أخرى بملاحظته.` : ""} الإضافات المدفوعة مثل الجبن من قسم «الإضافات».</p></div>
     <div class="mdl-f">${hasNotes(l) ? `<button class="btn ghost" id="nclr" style="margin-inline-end:auto;color:var(--bad)">مسح الملاحظات</button>` : ""}<button class="btn ghost" data-close>إلغاء</button><button class="btn wide" id="nok">حفظ</button></div>`, { mid: true });
   $$("#ov [data-n]").forEach(b => b.onclick = () => { const n = b.dataset.n; if (sel.has(n)) sel.delete(n); else { sel.add(n);
       /* «بدون ثوم» و«زيادة ثوم» لا يجتمعان */ const m = n.match(rx); if (m) all.forEach(x => { const k = x.match(rx); if (k && k[2] === m[2] && x !== n) sel.delete(x); }); }
     $$("#ov [data-n]").forEach(x => x.classList.toggle("on", sel.has(x.dataset.n))); });
   $("#nclr") && ($("#nclr").onclick = () => { l.notes = []; l.note = ""; closeModal(); drawCart(); });
-  $("#nok").onclick = () => { l.notes = all.filter(n => sel.has(n)); l.note = $("#nfree").value.trim(); S.cart.sel = l.key; closeModal(); drawCart(); };
+  /* as the cashier types, the lines the kitchen will read show under the box */
+  const nprev = () => { const L = splitNote($("#nfree").value); $("#nprev").innerHTML = L.length > 1 || (L.length && /\s/.test(L[0]) && L[0] !== $("#nfree").value.trim()) ? `<span class="small muted">تظهر في المطبخ:</span>${L.map(t => `<div>● ${esc(t)}</div>`).join("")}` : ""; };
+  $("#nfree").oninput = nprev; nprev();
+  $("#nok").onclick = () => { l.notes = all.filter(n => sel.has(n)); l.note = splitNote($("#nfree").value).join("\n"); S.cart.sel = l.key; closeModal(); drawCart(); };
 }
 
 /* ----- طلبات قيد التحضير ----- */
@@ -1046,7 +1055,7 @@ function drawPrep() {
   const done = S.today.filter(o => o.prep === "done" && o.status !== "void" && !!o.test === !!S.device.test).sort((a, b) => (b.deliveredAt || 0) - (a.deliveredAt || 0)).slice(0, 5);
   B.innerHTML = (L.length ? `<div class="prepgrid">${L.map(o => { const mn = Math.floor((now - o.ts) / 60000), lv = mn >= 12 ? "bad" : mn >= 7 ? "warn" : "ok";
       return `<div class="prep ${lv}"><div class="ph"><span class="no num">${(o.no ?? "")}</span><span class="chip ${o.type === "hunger" ? "hg" : isAgg(o.type) ? "lk" : ""}">${TYPES.find(t => t[0] === o.type)[1]}</span>${isUnpaid(o) ? `<span class="chip warn">لم يُدفع</span>` : ""}<span class="sp"></span><span class="tm"><span class="num">${mn}</span> د</span></div>
-        <ul>${o.lines.map(l => `<li><b>${l.qty} × ${esc(l.name)}</b>${l.mods.map(m => `<div class="pm">+ ${esc(m.name)}</div>`).join("")}${[...(l.notes || []), ...(l.note ? [l.note] : [])].map(t => `<div class="pn">● ${esc(t)}</div>`).join("")}</li>`).join("")}</ul>
+        <ul>${o.lines.map(l => `<li><b>${l.qty} × ${esc(l.name)}</b>${l.mods.map(m => `<div class="pm">+ ${esc(m.name)}</div>`).join("")}${lineNotes(l).map(t => `<div class="pn">● ${esc(t)}</div>`).join("")}</li>`).join("")}</ul>
         <div class="pf"><button class="btn ghost sm icon" data-pk="${esc(o.id)}" aria-label="طباعة ورقة المطبخ">${ic("print")}</button>${isUnpaid(o) ? `${o.phone ? `<button class="btn wa sm icon" data-wa="${esc(o.id)}" aria-label="تذكير واتساب">${ic("wa")}</button>` : ""}<button class="btn ok" data-pay-o="${esc(o.id)}" style="flex:1">${ic("cash")}استلام ودفع</button>` : `${o.phone ? `<button class="btn wa sm icon" data-wa="${esc(o.id)}" aria-label="تذكير واتساب">${ic("wa")}</button>` : ""}<button class="btn ok" data-dv="${esc(o.id)}" style="flex:1">${ic("check")}تم التسليم</button>`}</div></div>`; }).join("")}</div>`
     : `<div class="empty" style="padding:40px">لا توجد طلبات قيد التحضير</div>`) +
     (done.length ? `<h4 style="margin:18px 0 8px" class="muted">آخر الطلبات المسلّمة</h4><div class="list">${done.map(o => `<div class="row" style="cursor:default"><span class="no num">${(o.no ?? "")}</span><span class="meta">سُلّم <span class="num">${o.deliveredAt ? hm(o.deliveredAt) : ""}</span>${o.deliveredBy ? ` · ${esc(o.deliveredBy)}` : ""}</span><button class="btn ghost sm" data-un="${esc(o.id)}">إرجاع للتحضير</button></div>`).join("")}</div>` : "");
@@ -1104,7 +1113,7 @@ function exitKds() {
 const kdsOpen = () => S.today.filter(o => o.prep === "open" && o.status !== "void");
 const kdsStart = o => o.kAdd?.at && o.deliveredAt && o.deliveredAt < o.kAdd.at ? o.kAdd.at : o.ts;
 /* identical lines (same item, additions and notes) are shown once with their total quantity */
-const kdsMerge = lines => { const m = new Map(); (lines || []).forEach(l => { const notes = [...(l.notes || []), ...(l.note ? [l.note] : [])], key = JSON.stringify([l.name, (l.mods || []).map(x => x.name), notes]);
+const kdsMerge = lines => { const m = new Map(); (lines || []).forEach(l => { const notes = lineNotes(l), key = JSON.stringify([l.name, (l.mods || []).map(x => x.name), notes]);
   const e = m.get(key); if (e) e.qty += +l.qty || 0; else m.set(key, { name: l.name, qty: +l.qty || 0, mods: l.mods || [], notes, note: "" }); }); return [...m.values()]; };
 /* a note that takes something out (بدون ثوم) is red with ❌, one that adds (زيادة طحينة) green with ✅, any other stays as written */
 const kdsNoteKind = t => { const n = norm(t); return /^(بدون|بلا|من غير|مافي|ما في|لا )/.test(n) ? "minus" : /^(زياده|زيادة|اضافه|إضافة|اضافة|مع |اكسترا|extra|دبل)/.test(n) ? "plus" : "free"; };
@@ -1138,7 +1147,7 @@ function drawKdsBody() {
   let late = false;
   L.forEach(o => { if ((now - kdsStart(o)) / 60000 >= KDS_LATE && !kdsLateSeen.has(o.id)) { kdsLateSeen.add(o.id); if (!first) late = true; } });
   if (fresh) beep("new"); else if (late) beep("late");
-  const ln = l => `<li><span class="kq num">${l.qty}</span><div><b>${esc(l.name)}</b>${(l.mods || []).map(m => `<div class="kn plus"><i>✅</i>${esc(m.name)}</div>`).join("")}${[...(l.notes || []), ...(l.note ? [l.note] : [])].map(t => { const k = kdsNoteKind(t); return `<div class="kn ${k}">${k === "minus" ? "<i>❌</i>" : k === "plus" ? "<i>✅</i>" : ""}${esc(t)}</div>`; }).join("")}</div></li>`;
+  const ln = l => `<li><span class="kq num">${l.qty}</span><div><b>${esc(l.name)}</b>${(l.mods || []).map(m => `<div class="kn plus"><i>✅</i>${esc(m.name)}</div>`).join("")}${lineNotes(l).map(t => { const k = kdsNoteKind(t); return `<div class="kn ${k}">${k === "minus" ? "<i>❌</i>" : k === "plus" ? "<i>✅</i>" : ""}${esc(t)}</div>`; }).join("")}</div></li>`;
   const card = o => { const st = kdsStart(o), lv = kdsLv((now - st) / 60000), key = o.id + ":" + (o.kAdd?.at || 0), nw = now - (kdsFirst.get(key) || 0) < 10e3;
     const add = o.kAdd?.at && o.kAdd.at > o.ts ? o.kAdd : null;
     return `<article class="kc ${lv}${nw ? " new" : ""}${o.test ? " test" : ""}" data-st="${st}" data-nw="${kdsFirst.get(key) || 0}"><div class="kc-h"><span class="kc-no num">${o.no ?? ""}</span><span class="sp"></span><span class="kc-tm num">${mmss(now - st)}</span></div>
@@ -1336,7 +1345,7 @@ async function drawOrdersList() {
   }
 }
 function orderDetail(o) {
-  return `<table class="t"><tbody>${o.lines.map(l => `<tr><td>${l.qty} × ${esc(l.name)}${l.mods.map(m => `<br><span class="small muted">+ ${esc(m.name)} ${m2(m.price)}</span>`).join("")}${(l.notes || []).length || l.note ? `<br><span class="small" style="color:var(--blue);font-weight:700">• ${esc([...(l.notes || []), ...(l.note ? [l.note] : [])].join(" · "))}</span>` : ""}</td><td class="n">${money(l.total)}</td></tr>`).join("")}</tbody>
+  return `<table class="t"><tbody>${o.lines.map(l => `<tr><td>${l.qty} × ${esc(l.name)}${l.mods.map(m => `<br><span class="small muted">+ ${esc(m.name)} ${m2(m.price)}</span>`).join("")}${lineNotes(l).map(t => `<br><span class="small" style="color:var(--blue);font-weight:700">• ${esc(t)}</span>`).join("")}</td><td class="n">${money(l.total)}</td></tr>`).join("")}</tbody>
     <tfoot>${o.discount ? `<tr><td>خصم (${esc(o.discount.reason)})</td><td class="n">−${money(o.discount.amount)}</td></tr>` : ""}<tr><td>الإجمالي · ${mLabel(o)}</td><td class="n">${money(o.total)}</td></tr>
     ${hasM(o, "cash") && o.given ? `<tr><td class="muted">المستلم / الباقي</td><td class="n muted">${m2(o.given)} / ${m2(o.change)}</td></tr>` : ""}</tfoot></table>
     <p class="small muted" style="margin:10px 0 0">${dmy(o.day)} <span class="num">${hm(o.ts)}</span> · الكاشير: ${esc(o.cashierName)} · ${TYPES.find(t => t[0] === o.type)[1]}${o.code ? ` · رمز التحقق <span class="num">${esc(o.code)}</span>` : ""}${o.phone ? ` · ${o.via === "phone" ? "طلب اتصال" : "جوال"} <span class="num">${esc(o.phone)}</span>${o.name ? ` (${esc(o.name)})` : ""}` : ""}</p>
@@ -1450,9 +1459,9 @@ function receiptCanvas(o) {
     while (g.measureText(name).width > maxW && name.length > 4) name = name.slice(0, -2) + "…";
     lr(name, m2(l.qty * l.price), 28, 700);
     for (const m of l.mods) lr(`    + ${m.name}${l.qty > 1 ? ` × ${l.qty}` : ""}`, m2(m.price * l.qty), 24, 500);
-    const nts = [...(l.notes || []), ...(l.note ? [l.note] : [])];
+    const nts = lineNotes(l);
     if (nts.length) { font(21, 500); g.direction = "rtl"; g.textAlign = "right";
-      wrapLines(g, `• ${nts.join("، ")}`, W - 2 * M - 40).forEach((s, i) => { y += 21 * (i ? 1.12 : 1.25); g.fillText(s, W - M - 28 - (i ? 12 : 0), y); }); y += 21 * .3; }
+      nts.forEach(t => wrapLines(g, `• ${t}`, W - 2 * M - 40).forEach((s, i) => { y += 21 * 1.2; g.fillText(s, W - M - 28 - (i ? 12 : 0), y); })); y += 21 * .3; }
   }
   hr();
   if (o.discount) { lr("المجموع", m2(o.subtotal), 26, 500); lr("خصم", "-" + m2(o.discount.amount), 26, 500); }
@@ -1620,7 +1629,7 @@ function drawKitchen(o) {
     n += l.qty; rt(`${l.qty} × ${l.name}`, 40, 900);
     for (const m of l.mods) rt(`+ ${m.name}`, 30, 700, 30);
     for (const t of l.notes || []) rt(`● ${t}`, 32, 800, 30, 34);
-    if (l.note) rt(`● ${l.note}`, 32, 800, 30, 34);
+    for (const t of splitNote(l.note)) rt(`● ${t}`, 32, 800, 30, 34);
     y += 6;
   }
   hr(); ctr(`عدد الأصناف: ${n}`, 30, 800);
@@ -1716,15 +1725,54 @@ function drawShiftSum() {
     <div><h4 style="margin:4px 0 6px">حركات الدرج</h4>${(S.shift.moves || []).length ? `<table class="t"><tbody>${S.shift.moves.map(x => `<tr><td class="num">${hm(x.at)}</td><td>${x.kind === "in" ? `<span class="chip ok">إيداع</span>` : `<span class="chip bad">صرف</span>`} ${esc(x.reason)}<br><span class="small muted">${esc(x.by)}</span></td><td class="n">${money(x.amount)}</td></tr>`).join("")}</tbody></table>` : `<p class="muted small">لا توجد حركات.</p>`}</div></div>`;
 }
 function cashMove(kind) {
-  modal(`${mh(kind === "in" ? "إيداع في الدرج" : "صرف من الدرج")}<div class="mdl-b">
+  if (kind === "out") return cashOut();
+  modal(`${mh("إيداع في الدرج")}<div class="mdl-b">
     <div class="f"><label for="ma">المبلغ</label><input id="ma" type="number" inputmode="decimal" min="0" step="0.5" dir="ltr"></div>
-    <div class="f"><label for="mr">السبب</label><input id="mr" placeholder="${kind === "in" ? "مثال: فكّة إضافية من المدير" : "مثال: شراء خبز، ثلج، غاز"}"></div>
-    ${kind === "out" ? `<p class="small muted" style="margin:0">احتفظ بالفاتورة. المصروف يُسجّل في الوردية ويظهر في تقريرها، ويُدخل في برنامج المحاسبة كمصروف من الدرج.</p>` : ""}</div>
+    <div class="f"><label for="mr">السبب</label><input id="mr" placeholder="مثال: فكّة إضافية من المدير"></div></div>
     <div class="mdl-f"><button class="btn ghost" id="mb">رجوع</button><button class="btn" id="mok">حفظ</button></div>`);
   $("#mb").onclick = openShift;
   $("#mok").onclick = () => { const a = r2($("#ma").value), r = $("#mr").value.trim(); if (!(a > 0)) return toast("أدخل المبلغ", true); if (!r) return toast("اكتب السبب", true);
-    S.shift.moves = [...(S.shift.moves || []), { kind, amount: a, reason: r, at: Date.now(), by: S.cashier.name, approved: kind === "out" ? "manager" : null, ...(kind === "out" ? { via: S.mgrOk?.via || "pin", approval: S.mgrOk?.id || "" } : {}) }];
-    saveShift(); toast(kind === "in" ? "تم تسجيل الإيداع" : "تم تسجيل الصرف"); openShift(); };
+    S.shift.moves = [...(S.shift.moves || []), { kind, amount: a, reason: r, at: Date.now(), by: S.cashier.name, approved: null }];
+    saveShift(); toast("تم تسجيل الإيداع"); openShift(); };
+}
+/* صرف من الدرج بالبنود: بيان + مبلغ لكل سطر، والإجمالي يُحسب تلقائياً. كل بند يُحفظ حركة مستقلة (نفس شكل الحركة القديمة)،
+   فيظهر بنداً بنداً في تقرير الوردية ولوحة المدير وبرنامج المحاسبة، ويجمعها رقم واحد (grp) لأنها صرفة واحدة بفاتورة واحدة */
+const PAYOUT_QUICK = ["غاز", "خبز", "ثلج", "بطاطس", "خضار", "مياه", "أكياس", "توصيل"];
+function cashOut() {
+  let rows = [{ r: "", a: "" }];
+  const total = () => r2(rows.reduce((t, x) => t + (+x.a > 0 ? +x.a : 0), 0));
+  const draw = () => {
+    $("#pvb").innerHTML = rows.map((x, i) => `<div class="pv-r"><input data-r="${i}" value="${esc(x.r)}" placeholder="${i ? "البيان" : "مثال: غاز"}" maxlength="40" autocomplete="off">
+      <input data-a="${i}" value="${esc(x.a)}" type="number" inputmode="decimal" min="0" step="0.5" dir="ltr" placeholder="0.00">
+      ${rows.length > 1 ? `<button class="pv-x" data-x="${i}" aria-label="حذف البند">×</button>` : "<span></span>"}</div>`).join("");
+    $$("#pvb [data-r]").forEach(e => e.oninput = () => { rows[+e.dataset.r].r = e.value; });
+    $$("#pvb [data-a]").forEach(e => { e.oninput = () => { rows[+e.dataset.a].a = e.value; $("#pvt").textContent = m2(total()); };
+      e.onkeydown = ev => { if (ev.key === "Enter"){ ev.preventDefault(); const k = +e.dataset.a; if (k === rows.length - 1) addRow(); else $(`#pvb [data-r="${k + 1}"]`)?.focus(); } }; });
+    $$("#pvb [data-r]").forEach(e => e.onkeydown = ev => { if (ev.key === "Enter"){ ev.preventDefault(); $(`#pvb [data-a="${e.dataset.r}"]`)?.focus(); } });
+    $$("#pvb [data-x]").forEach(b => b.onclick = () => { rows.splice(+b.dataset.x, 1); draw(); });
+    $("#pvt").textContent = m2(total());
+  };
+  const addRow = (r = "") => { rows.push({ r, a: "" }); draw(); $(`#pvb [data-${r ? "a" : "r"}="${rows.length - 1}"]`)?.focus(); };
+  modal(`${mh("صرف من الدرج")}<div class="mdl-b">
+    <div class="pv-q">${PAYOUT_QUICK.map(q => `<button type="button" data-q="${esc(q)}">+ ${esc(q)}</button>`).join("")}</div>
+    <div class="pv-t"><div class="pv-h"><span>البيان</span><span>المبلغ</span><span></span></div><div id="pvb" class="pv-t"></div>
+      <button class="btn ghost pv-add" id="pvadd" type="button">${ic("add")}إضافة بند</button></div>
+    <div class="pv-tot"><span>الإجمالي</span><b class="money" id="pvt">0.00</b></div>
+    <p class="small muted" style="margin:10px 0 0">احتفظ بالفاتورة. كل بند يُسجّل في الوردية ويظهر في تقريرها، ويُدخل في برنامج المحاسبة كمصروف من الدرج.</p></div>
+    <div class="mdl-f"><button class="btn ghost" id="mb">رجوع</button><button class="btn" id="mok">حفظ</button></div>`, { mid: true });
+  draw(); setTimeout(() => $('#pvb [data-r="0"]')?.focus(), 60);
+  $("#pvadd").onclick = () => addRow();
+  $$("#ov [data-q]").forEach(b => b.onclick = () => { const q = b.dataset.q, e = rows.findIndex(x => !x.r.trim() && !x.a);
+    if (e >= 0){ rows[e].r = q; draw(); $(`#pvb [data-a="${e}"]`)?.focus(); } else addRow(q); });
+  $("#mb").onclick = openShift;
+  $("#mok").onclick = () => {
+    const L = rows.map(x => ({ r: x.r.trim(), a: r2(x.a) })).filter(x => x.r || x.a > 0);
+    if (!L.length) return toast("أضف بنداً واحداً على الأقل", true);
+    const bad = L.findIndex(x => !x.r || !(x.a > 0));
+    if (bad >= 0){ toast(L[bad].r ? `أدخل مبلغ «${L[bad].r}»` : "اكتب البيان لكل مبلغ", true); return; }
+    const at = Date.now(), grp = L.length > 1 ? rid(6) : null;
+    S.shift.moves = [...(S.shift.moves || []), ...L.map((x, k) => ({ kind: "out", amount: x.a, reason: x.r, at: at + k, by: S.cashier.name, approved: "manager", via: S.mgrOk?.via || "pin", approval: S.mgrOk?.id || "", ...(grp ? { grp } : {}) }))];
+    saveShift(); toast(L.length > 1 ? `تم تسجيل ${L.length} بنود · ${m2(total())}` : "تم تسجيل الصرف"); openShift(); };
 }
 
 /* التقفيل: 1) عدّ الدرج بالفئات (بدون رؤية المتوقع) 2) النتيجة والفرق 3) التأكيد والطباعة */

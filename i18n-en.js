@@ -1233,5 +1233,17 @@ window.AQ_EN = {
 "شاشة الزبائن": "Customer screen",
 "الخروج من شاشة الزبائن": "Leave the customer screen",
 "اضغط «ابدأ» لتشغيل نغمة «جاهز» وإبقاء الشاشة مضيئة.": "Tap “Start” to turn on the “Ready” chime and keep the screen awake.",
-"هامش الربح": "Profit margin"
+"هامش الربح": "Profit margin",
+"— كل ملاحظة في سطر": "— one note per line",
+"تظهر في المطبخ:": "The kitchen sees:",
+"البيان": "Description",
+"إضافة بند": "Add line",
+"احتفظ بالفاتورة. كل بند يُسجّل في الوردية ويظهر في تقريرها، ويُدخل في برنامج المحاسبة كمصروف من الدرج.": "Keep the receipt. Each line is recorded in the shift, shows in its report, and goes to the accounting app as a drawer expense.",
+"أضف بنداً واحداً على الأقل": "Add at least one line",
+"اكتب البيان لكل مبلغ": "Write a description for each amount",
+"مثال: غاز": "e.g. Gas",
+"ثلج": "Ice",
+"خضار": "Vegetables",
+"غاز": "Gas",
+"خبز": "Bread"
 };
