@@ -28,9 +28,11 @@ const AUD_F = {date:"التاريخ", cash:"كاش", mada:"مدى", visa:"فيز
   healthExp:"انتهاء الشهادة الصحية", gender:"الجنس", birthDate:"تاريخ الميلاد", staffId:"الموظف", month:"الشهر",
   approvedAt:"وقت الاعتماد", price:"السعر", rates:"معدلات الاستهلاك", min:"الحد الأدنى", est:"التقدير", approvedBy:"اعتمده",
   partnerOk:"موافقة الشريك", invId:"الفاتورة", raisedBy:"طلبه", orderedAt:"وقت الطلب", receivedAt:"وقت الاستلام",
-  cashApproved:"اعتماد الخزنة", bankApproved:"اعتماد البنك", reason:"السبب", item:"الصنف", cost:"التكلفة", recipe:"الوصفة"};
+  cashApproved:"اعتماد الخزنة", bankApproved:"اعتماد البنك", reason:"السبب", item:"الصنف", cost:"التكلفة", recipe:"الوصفة",
+  cat:"الفئة", life:"العمر بالأشهر", salvage:"القيمة المتبقية", accum0:"إهلاك ما قبل البرنامج", booked:"في القيد الافتتاحي", serial:"الرقم التسلسلي",
+  warranty:"الضمان حتى", disposed:"الاستبعاد", partner:"الشريك"};
 const AUD_MONEY = new Set(["cash","mada","visa","delivery","transfer","credit","beforeTax","vat","amount","actualCash","actualBank",
-  "deposit","withdraw","salary","basic","housing","price","est","cost"]);
+  "deposit","withdraw","salary","basic","housing","price","est","cost","salvage","accum0"]);
 const AUD_SKIP = new Set(["id","by","updatedAt","deleted","deletedBy","deletedAt","history"]);
 /* entered later than its date is normal for these (an approval, a count typed in the next morning) */
 const AUD_NOLAG = new Set(["recon","stockCounts","ingCounts"]);
@@ -73,6 +75,7 @@ function audAmt(coll, x){
   if (coll === "invoices") return n(invTotal(x));
   if (coll === "sales") return n(saleTotal(x));
   if (["custody","appTransfers","payments","advances"].includes(coll)) return n(x.amount);
+  if (coll === "assets") return n(x.cost);
   return 0;
 }
 

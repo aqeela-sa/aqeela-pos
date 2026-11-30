@@ -107,6 +107,8 @@ service cloud.firestore {
     match /acc_batches/{id}     { allow read, create, update: if isAdmin() || may(['kitchen', 'ops']); allow delete: if isAdmin(); }
     // waste log: what was thrown away, spoiled, burnt or eaten by the staff, by ingredient
     match /acc_waste/{id}       { allow read, create, update: if isAdmin() || may(['kitchen', 'ops']); allow delete: if isAdmin(); }
+    // fixed assets register (cost, life, depreciation, disposals): read with the accounting page, kept by the owner
+    match /acc_assets/{id}      { allow read: if isAdmin() || isPartner() || granted('accounting'); allow write: if isAdmin(); }
     // purchase requests: the kitchen raises them, the buyer sends and invoices them, the kitchen confirms what arrived.
     // The owner's approval (approvedBy) is the owner's only; the partner may only add the partner's agreement (partnerOk).
     match /acc_purchaseOrders/{id} {
