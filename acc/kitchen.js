@@ -128,7 +128,7 @@ function viewKitchen(){
   const t = S.ktTab || "live";
   return `<div class="bar"><h2>الوصفات والمخزون</h2></div>${readonlyNote()}
     <div class="actions" style="justify-content:space-between;flex-wrap:wrap;gap:8px"><div class="seg" role="tablist" aria-label="القسم">
-      ${[["live","المخزون الحي"],["po","طلبات الشراء"],["recipes","الوصفات"],["prep","التحضير"],["waste","الهدر"],["var","النظري والفعلي"],["ings","المكونات"]].map(([k, l]) => `<button type="button" data-ktt="${k}" class="${t === k ? "on" : ""}">${l}</button>`).join("")}</div>
+      ${[["live","المخزون الحي"],["po","طلبات الشراء"],["price","أسعار الموردين"],["recipes","الوصفات"],["prep","التحضير"],["waste","الهدر"],["var","النظري والفعلي"],["ings","المكونات"]].map(([k, l]) => `<button type="button" data-ktt="${k}" class="${t === k ? "on" : ""}">${l}</button>`).join("")}</div>
       <div class="actions">${S.canWrite ? `<button class="btn" type="button" id="kt_count">تسجيل جرد</button><button class="btn ghost" type="button" id="kt_waste">تسجيل هدر</button><button class="btn ghost" type="button" id="kt_ing">مكوّن جديد</button>` : ""}${S.canEdit ? `<button class="btn ghost" type="button" id="kt_paste">لصق من Claude</button>` : ""}</div></div>
     <div id="list"></div>`;
 }
@@ -147,6 +147,7 @@ function renderKitchen(){
   if (t === "recipes") return ktRecipes(el);
   if (t === "var") return ktVar(el);
   if (t === "po") return ktPO(el);
+  if (t === "price") return poPrices(el);
   if (t === "prep") return ktBatches(el);
   if (t === "waste") return ktWasteTab(el);
   return ktLive(el);

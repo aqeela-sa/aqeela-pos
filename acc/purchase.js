@@ -201,3 +201,68 @@ function poChoices(sup, keepId){
   const k = sup ? supKey(sup) : "";
   return (S.purchaseOrders || []).filter(p => !p.deleted && (poOpen(p) || p.id === keepId)).sort((a, b) => (supKey(b.supplier || "") === k) - (supKey(a.supplier || "") === k) || (b.date || "").localeCompare(a.date || ""));
 }
+
+/* ================= أسعار الموردين =================
+   Every invoice line linked to an ingredient is a price: amount ÷ quantity, on the invoice's day, from its supplier. This tab follows
+   each ingredient's price over time: the last price and the one before, the change, the lowest and the average of the last 90 days,
+   the cheapest supplier seen, what the rises cost this month, and what buying each from its cheapest supplier would have saved. */
+function poPriceHist(){
+  const H = new Map();
+  for (const it of ktInItems("0000-00-00", today())){ if (!(n(it.q) > 0) || !(n(it.a) > 0)) continue;
+    const L = H.get(it.ing) || []; L.push({d:it.date, p:n(it.a) / n(it.q), q:n(it.q), a:n(it.a), sup:supKey(it.inv.supplier || ""), inv:it.inv}); H.set(it.ing, L); }
+  H.forEach(L => L.sort((x, y) => x.d < y.d ? -1 : x.d > y.d ? 1 : 0));
+  return H;
+}
+const poSpark = (L, w = 110, h = 26) => { if (L.length < 2) return ""; const v = L.map(x => x.p), lo = Math.min(...v), hi = Math.max(...v), sp = hi - lo || 1;
+  const pts = v.map((y, i) => `${(i / (v.length - 1) * (w - 4) + 2).toFixed(1)},${(h - 3 - (y - lo) / sp * (h - 6)).toFixed(1)}`).join(" ");
+  const up = v[v.length - 1] > v[0] * 1.001, dn = v[v.length - 1] < v[0] * 0.999;
+  return `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" style="display:block;direction:ltr" aria-hidden="true"><polyline points="${pts}" fill="none" stroke="${up ? "#C62828" : dn ? "#1B7A57" : "#71717A"}" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/></svg>`; };
+function poPrices(el){
+  const H = poPriceHist(), t = today(), d90 = addDays(t, -89), d30 = addDays(t, -29), m0 = t.slice(0, 8) + "01", b0 = addDays(m0, -60);
+  if (!H.size){ el.innerHTML = `<div class="empty card">لا توجد أسعار بعد. تظهر هنا عندما تُسجَّل الفواتير بأصناف المخزون (المكوّن والكمية والمبلغ) — كل سطر فاتورة سعرٌ بتاريخه ومورده.</div>`; return; }
+  const rows = [];
+  for (const [ing, L] of H){ const g = ktIng(ing); if (!g) continue;
+    const last = L[L.length - 1], prev = [...L].reverse().find(x => x.d < last.d) || (L.length > 1 ? L[L.length - 2] : null);
+    const L90 = L.filter(x => x.d >= d90), avg = L90.length ? sumBy(L90, x => x.a) / sumBy(L90, x => x.q) : null, lo = L90.length ? Math.min(...L90.map(x => x.p)) : null;
+    /* the cheapest supplier over 90 days, by its average price */
+    const bySup = new Map(); L90.forEach(x => { const m = bySup.get(x.sup) || {a:0, q:0}; m.a += x.a; m.q += x.q; bySup.set(x.sup, m); });
+    const sups = [...bySup].map(([s, m]) => ({s, p:m.a / m.q})).sort((p, q) => p.p - q.p);
+    /* this month: what was paid above the price before the month (the average of the 60 days before it), and above the cheapest supplier */
+    const base = L.filter(x => x.d >= b0 && x.d < m0), bp = base.length ? sumBy(base, x => x.a) / sumBy(base, x => x.q) : null, Lm = L.filter(x => x.d >= m0);
+    const rise = bp != null ? sumBy(Lm, x => (x.p - bp) * x.q) : 0, save = sups.length > 1 ? sumBy(L.filter(x => x.d >= d30), x => Math.max(0, x.p - sups[0].p) * x.q) : 0;
+    const ch = prev && prev.p > 0 ? last.p / prev.p - 1 : null;
+    rows.push({g, L, last, prev, ch, avg, lo, sups, rise, save, vsAvg: avg ? last.p / avg - 1 : null}); }
+  rows.sort((p, q) => (q.ch ?? -9) - (p.ch ?? -9));
+  const up = rows.filter(r => r.ch != null && r.ch >= 0.1 && r.last.d >= d30), riseT = sumBy(rows, r => r.rise), saveT = sumBy(rows, r => r.save);
+  const chip = c => c == null ? "—" : `<b class="num" style="color:${c > 0.005 ? "var(--bad,#C62828)" : c < -0.005 ? "#1B7A57" : "inherit"}">${c > 0 ? "▲ " : c < 0 ? "▼ " : ""}${pct(Math.abs(c))}</b>`;
+  el.innerHTML = `<div class="grid g4" style="margin-bottom:14px">
+      <div class="kpi ${up.length ? "warn" : ""}"><span class="l">ارتفاع 10% أو أكثر (30 يوماً)</span><span class="v num">${up.length}</span><span class="small muted">${up.slice(0, 3).map(r => esc(r.g.name)).join("، ") || "لا ارتفاعات كبيرة"}</span></div>
+      <div class="kpi ${riseT > 0.5 ? "warn" : ""}"><span class="l">أثر تغيّر الأسعار هذا الشهر</span><span class="v num">${riseT > 0 ? "+" : ""}${fmt(riseT)}</span><span class="small muted">مقارنة بمتوسط الشهرين قبله</span></div>
+      <div class="kpi"><span class="l">توفير ممكن (30 يوماً)</span><span class="v num">${fmt(saveT)}</span><span class="small muted">لو اشتُري كل مكوّن من أرخص مورد</span></div>
+      <div class="kpi"><span class="l">مكونات لها أسعار</span><span class="v num">${rows.length}</span><span class="small muted">من فواتير بأصناف المخزون</span></div></div>
+    <div class="card tw"><table><thead><tr><th>المكوّن</th><th class="n">آخر سعر</th><th class="n">السابق</th><th class="n">التغيّر</th><th>الاتجاه</th><th class="n">متوسط 90 يوماً</th><th class="n">أقل سعر</th><th>أرخص مورد</th></tr></thead><tbody>
+    ${rows.map(r => `<tr class="click" data-pph="${esc(r.g.id)}"><td><b>${esc(r.g.name)}</b><small class="muted"> / ${esc(r.g.unit || "")}</small><br><small class="muted">${esc(r.last.sup)} · <span class="num">${dmy(r.last.d)}</span></small></td>
+      <td class="n"><b class="num">${fmt(r.last.p)}</b></td><td class="n num">${r.prev ? fmt(r.prev.p) : "—"}</td><td class="n">${chip(r.ch)}</td><td>${poSpark(r.L.slice(-10))}</td>
+      <td class="n num">${r.avg == null ? "—" : fmt(r.avg)}${r.vsAvg != null && Math.abs(r.vsAvg) > 0.05 ? `<br><small style="color:${r.vsAvg > 0 ? "var(--bad,#C62828)" : "#1B7A57"}">الآن ${r.vsAvg > 0 ? "أعلى" : "أقل"} ${pct(Math.abs(r.vsAvg))}</small>` : ""}</td>
+      <td class="n num">${r.lo == null ? "—" : fmt(r.lo)}</td>
+      <td>${r.sups.length ? `${esc(r.sups[0].s)} <small class="muted num">${fmt(r.sups[0].p)}</small>${r.sups.length > 1 && r.sups[0].s !== r.last.sup ? `<br><small style="color:#B26A00">آخر شراء من مورد أغلى</small>` : ""}` : "—"}</td></tr>`).join("")}</tbody></table></div>
+    <p class="small muted">السعر = مبلغ سطر الفاتورة ÷ كميته بوحدة المكوّن. «أثر تغيّر الأسعار» = ما دُفع هذا الشهر فوق (أو تحت) متوسط سعر الشهرين قبله. اضغط أي مكوّن لسجل أسعاره كاملاً.</p>`;
+  el.querySelectorAll("[data-pph]").forEach(tr => tr.onclick = () => poPriceDetail(tr.dataset.pph, H.get(tr.dataset.pph)));
+}
+function poPriceDetail(ing, L){
+  const g = ktIng(ing); if (!g || !L) return;
+  const bySup = new Map(); L.forEach(x => { const m = bySup.get(x.sup) || {a:0, q:0, n:0, last:x}; m.a += x.a; m.q += x.q; m.n++; m.last = x; bySup.set(x.sup, m); });
+  const S2 = [...bySup].map(([s, m]) => ({s, p:m.a / m.q, n:m.n, last:m.last})).sort((p, q) => p.p - q.p);
+  $("#sheet").innerHTML = `<div class="entry"><h3 style="margin:0">أسعار ${esc(g.name)} <small class="muted">/ ${esc(g.unit || "")}</small></h3>
+    <div style="margin:4px 0 8px">${poSpark(L.slice(-30), 520, 70)}</div>
+    <h4 style="margin:6px 0 4px">حسب المورد</h4>
+    <div class="tw"><table><thead><tr><th>المورد</th><th class="n">متوسط السعر</th><th class="n">مرات الشراء</th><th class="n">آخر سعر</th><th>آخر شراء</th></tr></thead><tbody>
+      ${S2.map((x, i) => `<tr><td><b>${esc(x.s)}</b>${i === 0 && S2.length > 1 ? ` <span class="pill ok">الأرخص</span>` : ""}</td><td class="n num">${fmt(x.p)}</td><td class="n num">${x.n}</td><td class="n num">${fmt(x.last.p)}</td><td class="num">${dmy(x.last.d)}</td></tr>`).join("")}</tbody></table></div>
+    <h4 style="margin:10px 0 4px">سجل الأسعار</h4>
+    <div class="tw" style="max-height:340px;overflow:auto"><table><thead><tr><th>التاريخ</th><th>المورد</th><th class="n">الكمية</th><th class="n">المبلغ</th><th class="n">السعر</th><th class="n">التغيّر</th></tr></thead><tbody>
+      ${[...L].reverse().map((x, i, A) => { const pv = A[i + 1], c = pv && pv.p > 0 ? x.p / pv.p - 1 : null;
+        return `<tr><td class="num">${dmy(x.d)}</td><td>${esc(x.sup)}</td><td class="n num">${ktQ(x.q)}</td><td class="n">${money(x.a)}</td><td class="n"><b class="num">${fmt(x.p)}</b></td>
+          <td class="n">${c == null || Math.abs(c) < 0.0005 ? "—" : `<span class="num" style="color:${c > 0 ? "var(--bad,#C62828)" : "#1B7A57"}">${c > 0 ? "▲" : "▼"} ${pct(Math.abs(c))}</span>`}</td></tr>`; }).join("")}</tbody></table></div>
+    <div class="actions"><button class="btn ghost" type="button" id="pp_x">إغلاق</button></div></div>`;
+  $("#modal").classList.add("open"); $("#pp_x").onclick = closeModal;
+}
