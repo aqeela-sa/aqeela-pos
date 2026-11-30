@@ -1,0 +1,165 @@
+/* ---------- التدفق النقدي المتوقع (المحاسبة ← «التدفق المتوقع») ----------
+   Runs inside the accounting page (same globals as the main script). Nothing here posts to the books: it looks ahead.
+   Day by day over the coming 30 / 60 / 90 days, starting from the cash and bank expected today (the daily reconciliation):
+     + walk-in sales: for each weekday, the average of that weekday over the last four weeks (a Thursday is not a Sunday);
+       cash into the drawer the same day, cards into the bank after the card delay of the settings;
+     + delivery apps: what they still owe, on each day's own due date (by contract), and the coming app sales, net of their
+       cut, on the date their contract pays them;
+     − purchases: the daily average of the last 28 days' invoices, without partner drawings, salaries, VAT, equipment,
+       rent and other one-off fees (those come through the planned items), cash or bank as they were paid;
+     − salaries: the active staff's monthly salaries on the 1st of each month, as the payroll is paid;
+     ± planned items typed here by the owner (rent, a licence, equipment, a partner drawing, an expected deposit…).
+   settings.cfPlan = [{id, date, amount, desc, acc:"cash"|"bank", dir:"out"|"in"}], settings.cfMin = the lowest balance wanted. */
+
+const CF_SKIP = /مسحوب|رواتب|ضريب|معدات|أجهزة|إيجار|ايجار|إقام|اقام|رخص|تأمين|تامين|سكن/;
+const cfMin = () => has(S.settings.cfMin) ? n(S.settings.cfMin) : 1000;
+const cfPlan = () => (S.settings.cfPlan || []).filter(x => x && x.date && n(x.amount) > 0);
+const cfWd = d => new Date(d + "T12:00:00").getDay();
+
+/* the averages the forecast stands on, from the recorded history */
+function cfBasis(){
+  const t = today(), d28 = addDays(t, -28), sales = [...S.sales.entries()].filter(([d]) => d >= d28 && d <= t).map(([d, s]) => ({d, cash:n(s.cash), card:n(s.mada) + n(s.visa) + n(s.transfer), del:n(s.delivery)}));
+  const all = {cash:0, card:0, del:0}; sales.forEach(x => { all.cash += x.cash; all.card += x.card; all.del += x.del; });
+  const k = Math.max(1, sales.length), avg = {cash:all.cash / k, card:all.card / k, del:all.del / k}, byWd = new Map();
+  for (let w = 0; w < 7; w++){ const L = sales.filter(x => cfWd(x.d) === w); byWd.set(w, L.length ? {cash:sumBy(L, x => x.cash) / L.length, card:sumBy(L, x => x.card) / L.length, del:sumBy(L, x => x.del) / L.length, n:L.length} : {...avg, n:0}); }
+  /* purchases: what the last 28 days' everyday invoices took out of the drawer and the bank, per day */
+  const inv = (S.invoices || []).filter(x => !x.deleted && x.status !== "غير مدفوعة" && x.date >= d28 && x.date <= t && !CF_SKIP.test(String(x.category || "")));
+  const isBank = x => /مدى|بطاق|تحويل|بنك/.test(String(x.payMethod || x.pay || ""));
+  const days = Math.max(1, Math.min(28, daysBetween(S.settings.startDate && S.settings.startDate > d28 ? S.settings.startDate : d28, t)));
+  const buyCash = sumBy(inv.filter(x => !isBank(x)), x => invTotal(x)) / days, buyBank = sumBy(inv.filter(isBank), x => invTotal(x)) / days;
+  /* salaries: the active staff, paid on the 1st, from the bank or in cash as each is usually paid */
+  const staff = (S.staff || []).filter(x => x.active !== false && !x.deleted && !(x.leave && x.leave < t));
+  const salBank = sumBy(staff.filter(x => /تحويل|بنك/.test(String(x.payDefault || ""))), x => n(x.salary)), salCash = sumBy(staff, x => n(x.salary)) - salBank;
+  /* the apps' cut, from what they actually kept over the last 30 days; else 30% */
+  let fee = 0.3, plat = null;
+  if (S.platforms && S.pos && S.pos.ready && typeof pfLedger === "function"){
+    const P = S.platforms.map(p => ({p, L:pfLedger(p)})), d30 = addDays(t, -29);
+    const rec = P.map(x => ({p:x.p, L:x.L, s:sumBy(x.L.days.filter(y => y.date >= d30), y => y.sales), f:sumBy(x.L.days.filter(y => y.date >= d30), y => y.fees)}));
+    const S0 = sumBy(rec, x => x.s); if (S0 > 0){ fee = sumBy(rec, x => x.f) / S0; plat = rec.map(x => ({p:x.p, L:x.L, share:x.s / S0})); }
+    else plat = rec.map(x => ({p:x.p, L:x.L, share:1 / Math.max(1, rec.length)}));
+  }
+  return {byWd, avg, buyCash, buyBank, salCash, salBank, staffN:staff.length, fee, plat, nDays:sales.length};
+}
+
+/* the forecast, day by day */
+function cfRun(H){
+  const t = today(), L = ledger(), r0 = [...L].reverse().find(r => r.date <= t);
+  if (!r0) return null;
+  const B = cfBasis(), delay = Math.max(0, parseInt(S.settings.delayDays) || 0);
+  const lastSale = [...S.sales.keys()].filter(d => d <= t).sort().pop() || addDays(t, -1);
+  const start = addDays(t, 1), end = addDays(t, H), days = new Map();
+  const D = d => { if (!days.has(d)) days.set(d, {d, cash:0, card:0, app:0, buyC:0, buyB:0, salC:0, salB:0, planC:0, planB:0, notes:[]}); return days.get(d); };
+  for (let d = start; d <= end; d = addDays(d, 1)) D(d);
+  /* sales from the first day not recorded yet (today's are typed tomorrow) to the end */
+  const lastApp = B.plat ? B.plat.reduce((m, x) => { const L = x.L.days; return L.length && L[L.length - 1].date > m ? L[L.length - 1].date : m; }, lastSale) : lastSale;
+  for (let d = addDays(lastSale, 1); d <= end; d = addDays(d, 1)){ const w = B.byWd.get(cfWd(d));
+    const cd = d < start ? start : d; D(cd).cash += w.cash;
+    const kd = addDays(d, delay); if (kd >= start && kd <= end) D(kd).card += w.card;
+    /* the coming app sales, net of their cut, paid on their contract's date */
+    if (w.del > 0 && d > lastApp){
+      if (B.plat && B.plat.length) for (const x of B.plat){ const c = typeof pfContract === "function" ? pfContract(x.p, d) : null, due = c ? pfDue(c, d) : addDays(d, 15);
+        const dd = due < start ? start : due; if (dd <= end) D(dd).app += w.del * x.share * (1 - B.fee); }
+      else { const dd = addDays(d, 15); if (dd <= end) D(dd).app += w.del * (1 - B.fee); } } }
+  /* what the apps still owe for days already sold, on each day's due date (late ones tomorrow) */
+  let owed = 0;
+  if (B.plat){ for (const x of B.plat) for (const y of x.L.days) if (y.left > 0.009){ const dd = y.due < start ? start : y.due; owed += y.left; if (dd <= end) D(dd).app += y.left; } }
+  else { const ar = appReceivable(); if (ar.left > 0.009){ owed = ar.left; const dd = ar.next && ar.next >= start ? ar.next : start; if (dd <= end) D(dd).app += ar.left; } }
+  /* purchases every day, salaries on the 1st, planned items on their day */
+  for (let d = start; d <= end; d = addDays(d, 1)){ const x = D(d); x.buyC = B.buyCash; x.buyB = B.buyBank;
+    if (d.slice(8) === "01"){ x.salC = B.salCash; x.salB = B.salBank; if (B.salCash + B.salBank > 0) x.notes.push("الرواتب"); } }
+  for (const p of cfPlan()) if (p.date >= start && p.date <= end){ const x = D(p.date), v = n(p.amount) * (p.dir === "in" ? -1 : 1);
+    if (p.acc === "bank") x.planB += v; else x.planC += v; x.notes.push(p.desc || "بند مخطط"); }
+  /* running balances */
+  let c = r0.ac != null ? r0.ac : r0.cashExp, b = r0.ab != null ? r0.ab : r0.bankExp; const c0 = c, b0 = b, out = [];
+  for (const x of [...days.values()].sort((p, q) => p.d < q.d ? -1 : 1)){
+    c = c + x.cash - x.buyC - x.salC - x.planC; b = b + x.card + x.app - x.buyB - x.salB - x.planB;
+    out.push({...x, c:r2(c), b:r2(b), tot:r2(c + b)}); }
+  return {B, rows:out, c0:r2(c0), b0:r2(b0), r0, owed:r2(owed), lastSale};
+}
+
+function cfChart(F){
+  const W = 900, Hh = 200, P = 34, R = F.rows, v = [F.c0 + F.b0, ...R.map(r => r.tot)], mn = Math.min(0, cfMin(), ...v), mx = Math.max(...v, cfMin() + 1), sp = mx - mn || 1;
+  const X = i => P + i / Math.max(1, v.length - 1) * (W - 2 * P), Y = y => Hh - 22 - (y - mn) / sp * (Hh - 44);
+  const pts = v.map((y, i) => `${X(i).toFixed(1)},${Y(y).toFixed(1)}`).join(" "), lo = v.indexOf(Math.min(...v));
+  const ticks = R.map((r, i) => r.d.slice(8) === "01" || i === 0 ? `<text x="${X(i + 1)}" y="${Hh - 4}" font-size="11" text-anchor="middle" fill="#71717A">${dmy(r.d).slice(0, 5)}</text>` : "").join("");
+  return `<svg viewBox="0 0 ${W} ${Hh}" style="width:100%;height:auto;direction:ltr" role="img" aria-label="الرصيد المتوقع">
+    <line x1="${P}" x2="${W - P}" y1="${Y(cfMin())}" y2="${Y(cfMin())}" stroke="#C77700" stroke-dasharray="5 5" stroke-width="1.2"/>
+    <text x="${W - P}" y="${Y(cfMin()) - 5}" font-size="11" text-anchor="end" fill="#C77700">الحد الأدنى ${fmt(cfMin())}</text>
+    ${mn < 0 ? `<line x1="${P}" x2="${W - P}" y1="${Y(0)}" y2="${Y(0)}" stroke="#C62828" stroke-width="1"/>` : ""}
+    <polyline points="${pts}" fill="none" stroke="#1F4E9E" stroke-width="2.4" stroke-linejoin="round"/>
+    <circle cx="${X(lo)}" cy="${Y(v[lo])}" r="4.5" fill="${v[lo] < cfMin() ? "#C62828" : "#1F4E9E"}"/>
+    <text x="${X(lo)}" y="${Y(v[lo]) + 18}" font-size="12" font-weight="700" text-anchor="middle" fill="${v[lo] < cfMin() ? "#C62828" : "#1F4E9E"}">${fmt(v[lo])}</text>${ticks}</svg>`;
+}
+
+function renderCashFc(el){
+  if (!S.settings.startDate){ el.innerHTML = `<div class="empty card">حدّد تاريخ بداية البرنامج في الإعدادات أولاً.</div>`; return; }
+  const H = +(S.cfH || 30), F = cfRun(H);
+  if (!F){ el.innerHTML = `<div class="empty card">لا توجد بيانات كافية بعد.</div>`; return; }
+  const R = F.rows, B = F.B, sum = k => r2(sumBy(R, r => r[k])), endR = R[R.length - 1], low = R.reduce((m, r) => r.tot < m.tot ? r : m, {d:today(), tot:r2(F.c0 + F.b0), notes:[]});
+  const lowC = R.reduce((m, r) => r.c < m.c ? r : m, R[0]);
+  const inT = sum("cash") + sum("card") + sum("app"), outT = sum("buyC") + sum("buyB") + sum("salC") + sum("salB") + sumBy(R, r => Math.max(0, r.planC) + Math.max(0, r.planB)), planIn = -sumBy(R, r => Math.min(0, r.planC) + Math.min(0, r.planB));
+  /* by week */
+  const W = []; R.forEach((r, i) => { if (i % 7 === 0) W.push({from:r.d, open: i ? R[i - 1].tot : F.c0 + F.b0, rows:[]}); W[W.length - 1].rows.push(r); });
+  const ws = k => w => r2(sumBy(w.rows, r => r[k]));
+  const plan = cfPlan().filter(p => p.date >= today()).sort((a, b) => a.date < b.date ? -1 : 1);
+  el.innerHTML = `<div class="actions" style="justify-content:space-between;flex-wrap:wrap;margin-bottom:12px"><div class="seg">${[30, 60, 90].map(h => `<button type="button" data-cfh="${h}" class="${H === h ? "on" : ""}">${h} يوماً</button>`).join("")}</div>
+      <span class="small muted">من <span class="num">${dmy(R[0].d)}</span> إلى <span class="num">${dmy(endR.d)}</span>${S.isOwner ? ` · الحد الأدنى المطلوب <b class="num">${fmt(cfMin())}</b> <a href="#" id="cf_min">تعديل</a>` : ""}</span></div>
+    ${low.tot < cfMin() ? `<div class="note bad" style="margin-bottom:12px"><b>تنبيه سيولة:</b> يتوقع أن ينزل الرصيد (الخزنة + البنك) إلى <b class="num">${fmt(low.tot)}</b> يوم <b class="num">${dmy(low.d)}</b>${low.notes.length ? ` (${esc(low.notes.join("، "))})` : ""}، تحت الحد الأدنى <span class="num">${fmt(cfMin())}</span>. فكّر في تأجيل بند مخطط، أو تقليل الشراء، أو إيداع من الشركاء قبل هذا التاريخ.</div>`
+      : `<div class="note" style="margin-bottom:12px">السيولة كافية طوال الفترة: أقل رصيد متوقع <b class="num">${fmt(low.tot)}</b> يوم <span class="num">${dmy(low.d)}</span>.</div>`}
+    <div class="grid g4" style="margin-bottom:14px">
+      <div class="kpi"><span class="l">الرصيد الآن (متوقع)</span><span class="v num">${fmt(F.c0 + F.b0)}</span><span class="small muted">خزنة ${fmt(F.c0)} · بنك ${fmt(F.b0)}</span></div>
+      <div class="kpi ${low.tot < cfMin() ? "warn" : ""}"><span class="l">أقل رصيد متوقع</span><span class="v num">${fmt(low.tot)}</span><span class="small muted">يوم ${dmy(low.d)}</span></div>
+      <div class="kpi dark"><span class="l">الرصيد بعد ${H} يوماً</span><span class="v num">${fmt(endR.tot)}</span><span class="small muted">خزنة ${fmt(endR.c)} · بنك ${fmt(endR.b)}</span></div>
+      <div class="kpi"><span class="l">مستحقات التطبيقات</span><span class="v num">${fmt(F.owed)}</span><span class="small muted">تدخل في مواعيدها حسب العقد</span></div></div>
+    <div class="card" style="margin-bottom:14px"><h3 style="margin:0 0 6px;font-size:15px">الرصيد المتوقع (الخزنة + البنك) يوماً بيوم</h3>${cfChart(F)}</div>
+    <div class="card tw" style="margin-bottom:14px"><table><thead><tr><th>الأسبوع</th><th class="n">أول الأسبوع</th><th class="n">+ مبيعات كاش</th><th class="n">+ مدى وفيزا</th><th class="n">+ التطبيقات</th><th class="n">− المشتريات</th><th class="n">− الرواتب</th><th class="n">± بنود مخططة</th><th class="n">آخر الأسبوع</th><th class="n">منها خزنة</th><th class="n">منها بنك</th></tr></thead><tbody>
+      ${W.map(w => { const e = w.rows[w.rows.length - 1], pl = r2(sumBy(w.rows, r => r.planC + r.planB));
+        return `<tr><td class="num">${dmy(w.from).slice(0, 5)} – ${dmy(e.d).slice(0, 5)}${w.rows.some(r => r.notes.length) ? `<br><small class="muted">${esc([...new Set(w.rows.flatMap(r => r.notes))].join("، "))}</small>` : ""}</td>
+          <td class="n num">${fmt(w.open)}</td><td class="n num">${fmt(ws("cash")(w))}</td><td class="n num">${fmt(ws("card")(w))}</td><td class="n num">${fmt(ws("app")(w))}</td>
+          <td class="n num">−${fmt(r2(ws("buyC")(w) + ws("buyB")(w)))}</td><td class="n num">${ws("salC")(w) + ws("salB")(w) ? "−" + fmt(r2(ws("salC")(w) + ws("salB")(w))) : "—"}</td>
+          <td class="n num">${pl ? (pl > 0 ? "−" : "+") + fmt(Math.abs(pl)) : "—"}</td>
+          <td class="n"><b class="num" style="color:${e.tot < cfMin() ? "var(--bad,#C62828)" : "inherit"}">${fmt(e.tot)}</b></td><td class="n num" style="color:${e.c < 0 ? "var(--bad,#C62828)" : "inherit"}">${fmt(e.c)}</td><td class="n num" style="color:${e.b < 0 ? "var(--bad,#C62828)" : "inherit"}">${fmt(e.b)}</td></tr>`; }).join("")}</tbody>
+      <tfoot><tr><td><b>الفترة</b></td><td class="n num">${fmt(F.c0 + F.b0)}</td><td class="n num">${fmt(sum("cash"))}</td><td class="n num">${fmt(sum("card"))}</td><td class="n num">${fmt(sum("app"))}</td><td class="n num">−${fmt(r2(sum("buyC") + sum("buyB")))}</td><td class="n num">${sum("salC") + sum("salB") ? "−" + fmt(r2(sum("salC") + sum("salB"))) : "—"}</td><td class="n num">${fmt(r2(-sumBy(R, r => r.planC + r.planB)))}</td><td class="n"><b class="num">${fmt(endR.tot)}</b></td><td class="n num">${fmt(endR.c)}</td><td class="n num">${fmt(endR.b)}</td></tr></tfoot></table></div>
+    ${lowC.c < 0 ? `<div class="note warn" style="margin-bottom:12px">الخزنة وحدها تنزل تحت الصفر يوم <b class="num">${dmy(lowC.d)}</b> (<span class="num">${fmt(lowC.c)}</span>) بينما البنك يكفي: خطّط سحباً من البنك للخزنة قبله.</div>` : ""}
+    <div class="grid g2">
+      <div class="card"><div class="actions" style="justify-content:space-between;margin-bottom:6px"><h3 style="margin:0;font-size:15px">بنود مخططة</h3>${S.isOwner ? `<button class="btn sm" type="button" id="cf_add">+ بند</button>` : ""}</div>
+        <p class="small muted" style="margin:0 0 8px">ما لا يتكرر يومياً: الإيجار، رسوم رخصة أو إقامة، معدات، مسحوبات شريك، أو إيداع متوقع.</p>
+        <table><tbody>${plan.map(p => `<tr class="${S.isOwner ? "click" : ""}" data-cfp="${esc(p.id || "")}"><td class="num">${dmy(p.date)}</td><td>${esc(p.desc || "")}</td><td class="small muted">${p.acc === "bank" ? "بنك" : "خزنة"}</td><td class="n"><b class="num" style="color:${p.dir === "in" ? "#1B7A57" : "inherit"}">${p.dir === "in" ? "+" : "−"}${fmt(p.amount)}</b></td></tr>`).join("") || `<tr><td class="empty">لا بنود مخططة.</td></tr>`}</tbody></table></div>
+      <div class="card"><h3 style="margin:0 0 8px;font-size:15px">على ماذا بُني التوقع</h3><ul class="small" style="margin:0;padding-inline-start:18px;line-height:1.9">
+        <li>المبيعات: متوسط كل يوم من أيام الأسبوع في آخر 4 أسابيع (${B.nDays} يوماً مسجّلاً) — مثل يوم الخميس: كاش <b class="num">${fmt(B.byWd.get(4).cash)}</b>، شبكة <b class="num">${fmt(B.byWd.get(4).card)}</b>، تطبيقات <b class="num">${fmt(B.byWd.get(4).del)}</b>.</li>
+        <li>مبيعات الشبكة تدخل البنك بعد ${Math.max(0, parseInt(S.settings.delayDays) || 0)} يوم؛ التطبيقات بعد خصم حصتها (<b class="num">${pct(B.fee)}</b> فعلياً) في موعد تحويل عقدها.</li>
+        <li>المشتريات: متوسط يومي <b class="num">${fmt(B.buyCash)}</b> كاش و<b class="num">${fmt(B.buyBank)}</b> بنك من فواتير آخر 28 يوماً (بدون المسحوبات والرواتب والمعدات والإيجار والرسوم).</li>
+        <li>الرواتب: <b class="num">${fmt(B.salCash + B.salBank)}</b> لـ ${B.staffN} موظف، يوم 1 من كل شهر.</li>
+        <li>نقطة البداية: الرصيد المتوقع اليوم في المطابقة اليومية؛ آخر مبيعات مسجّلة <span class="num">${dmy(F.lastSale)}</span>.</li></ul></div></div>`;
+  el.querySelectorAll("[data-cfh]").forEach(b => b.onclick = () => { S.cfH = +b.dataset.cfh; renderCashFc(el); });
+  if ($("#cf_min")) $("#cf_min").onclick = e => { e.preventDefault(); cfMinEdit(); };
+  if ($("#cf_add")) $("#cf_add").onclick = () => cfPlanEdit();
+  if (S.isOwner) el.querySelectorAll("[data-cfp]").forEach(tr => tr.onclick = () => cfPlanEdit(tr.dataset.cfp));
+}
+
+async function cfSaveSettings(patch, msg){ const base = {...S.settings}; delete base.id; return write(() => setSettingsDoc({...base, ...patch, ...stamp()}), msg); }
+function cfMinEdit(){
+  $("#sheet").innerHTML = `<form class="entry" id="fcfm"><h3 style="margin:0">الحد الأدنى للسيولة</h3>
+    <div class="f"><label for="cfm_v">أقل رصيد تريده (الخزنة + البنك)</label><input id="cfm_v" type="number" min="0" step="100" value="${cfMin()}"></div>
+    <p class="small muted" style="margin:0">ينبّهك البرنامج إذا توقّع أن ينزل الرصيد تحته.</p>
+    <div class="actions"><button class="btn" type="submit">حفظ</button><button class="btn ghost" type="button" id="cfm_x">إغلاق</button></div></form>`;
+  $("#modal").classList.add("open"); $("#cfm_x").onclick = closeModal;
+  $("#fcfm").onsubmit = async e => { e.preventDefault(); if (await cfSaveSettings({cfMin: Math.max(0, n($("#cfm_v").value))}, "تم الحفظ")) closeModal(); };
+}
+function cfPlanEdit(id){
+  const all = S.settings.cfPlan || [], x = id ? all.find(p => p.id === id) : null;
+  $("#sheet").innerHTML = `<form class="entry" id="fcfp"><h3 style="margin:0">${x ? "تعديل بند مخطط" : "بند مخطط"}</h3>
+    <div class="grid g2"><div class="f"><label for="cfp_d">التاريخ</label><input id="cfp_d" type="date" required min="${today()}" value="${x ? x.date : addDays(today(), 7)}"></div>
+      <div class="f"><label for="cfp_a">المبلغ</label><input id="cfp_a" type="number" min="0" step="0.01" required inputmode="decimal" value="${x ? x.amount : ""}"></div>
+      <div class="f wide"><label for="cfp_s">البيان</label><input id="cfp_s" required value="${esc(x ? x.desc || "" : "")}" placeholder="مثال: إيجار الموقع، تجديد رخصة، مسحوبات شريك"></div>
+      <div class="f"><label for="cfp_dir">النوع</label><select id="cfp_dir"><option value="out" ${!x || x.dir !== "in" ? "selected" : ""}>صرف</option><option value="in" ${x && x.dir === "in" ? "selected" : ""}>إيداع / دخل</option></select></div>
+      <div class="f"><label for="cfp_acc">من / إلى</label><select id="cfp_acc"><option value="bank" ${!x || x.acc !== "cash" ? "selected" : ""}>البنك</option><option value="cash" ${x && x.acc === "cash" ? "selected" : ""}>الخزنة</option></select></div></div>
+    <p class="small muted" style="margin:0">للتخطيط فقط: لا يُسجَّل في الحسابات. عند الدفع الفعلي سجّله فاتورة كالمعتاد واحذف البند.</p>
+    <div class="actions"><button class="btn" type="submit">حفظ</button><button class="btn ghost" type="button" id="cfp_x">إغلاق</button>${x ? `<button class="btn danger sm" type="button" id="cfp_del">حذف</button>` : ""}</div></form>`;
+  $("#modal").classList.add("open"); $("#cfp_x").onclick = closeModal;
+  if ($("#cfp_del")) $("#cfp_del").onclick = async () => { if (await cfSaveSettings({cfPlan: all.filter(p => p.id !== id)}, "حُذف البند")) closeModal(); };
+  $("#fcfp").onsubmit = async e => { e.preventDefault();
+    const it = {id: x ? x.id : Math.random().toString(36).slice(2, 10), date:$("#cfp_d").value, amount:r2($("#cfp_a").value), desc:$("#cfp_s").value.trim(), dir:$("#cfp_dir").value, acc:$("#cfp_acc").value};
+    if (!(it.amount > 0)){ toast("أدخل المبلغ"); return; }
+    if (await cfSaveSettings({cfPlan: x ? all.map(p => p.id === x.id ? it : p) : [...all, it]}, "تم حفظ البند")) closeModal(); };
+}
