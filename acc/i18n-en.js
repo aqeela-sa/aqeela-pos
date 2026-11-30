@@ -3906,5 +3906,22 @@ window.ACC_EN = {
 "لا بنود مخططة.": "No planned items.",
 "تنبيه سيولة:": "Liquidity alert:",
 "60 يوماً": "60 days",
-"90 يوماً": "90 days"
+"90 يوماً": "90 days",
+"تلقائي": "Auto",
+"بند تلقائي": "Automatic item",
+"حفظ كبند مخطط": "Save as a planned item",
+"إخفاء من التوقع": "Hide from the forecast",
+"التاريخ المتوقع": "Expected date",
+"المبلغ المتوقع": "Expected amount",
+"تكلفة تجديد مستندات الموظفين": "Employee document renewal cost",
+"حدّد تكلفة التجديد": "Set the renewal cost",
+"بلا مبلغ": "No amount",
+"تجديد إقامة": "Iqama renewal",
+"تجديد شهادة صحية": "Health certificate renewal",
+"تجديد تأمين طبي": "Medical insurance renewal",
+"تاريخ انتهاء المستند": "Document expiry date",
+"كل 3 أشهر": "Every 3 months",
+"كل 6 أشهر": "Every 6 months",
+"سنوي": "Yearly",
+"باقي الرواتب": "Remaining salaries"
 };
