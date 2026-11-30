@@ -80,6 +80,13 @@ function ktCons(a, b){
   }
   return out;
 }
+/* الهدر: acc_waste/{id} = {date, ing, q, reason, notes} — one record per ingredient. What was thrown away, spoiled, burnt, dropped,
+   returned, or eaten by the staff leaves the shelf without a sale: the stock and the theoretical-vs-actual report take it out, so
+   what is left as a gap is the unexplained part. A prepared ingredient's waste is traced back to its raw ingredients. */
+const KT_WREASONS = ["تالف أو فاسد","منتهي الصلاحية","محروق أو خطأ تحضير","سقط أو انسكب","طلب مرتجع","وجبات الموظفين","أخرى"];
+const ktWasteL = (a, b) => (S.waste || []).filter(w => !w.deleted && w.date >= a && w.date <= b && w.ing && n(w.q) > 0);
+const ktWaste = (a, b) => { const m = new Map(); for (const w of ktWasteL(a, b)) ktRawAdd(m, w.ing, n(w.q)); return m; };
+const ktWVal = w => { const g = ktIng(w.ing); return g ? n(w.q) * ktPrice(g, w.date) : 0; };
 const ktIn = (a, b) => { const m = new Map(); for (const it of ktInItems(a, b)) m.set(it.ing, (m.get(it.ing) || 0) + n(it.q)); return m; };
 /* the business days whose orders the window does not hold yet: read once, then the page draws again */
 function ktNeedOld(a, el, redraw){
@@ -105,13 +112,13 @@ function ktStock(d){
     const c = [...C].reverse().find(x => has((x.qty || {})[g.id]));
     if (!c){ res.set(g.id, null); continue; }
     const from = addDays(c.date, 1);
-    res.set(g.id, {count:c, base:ktCountRaw(c, g.id), from, inQ:0, use:0});
+    res.set(g.id, {count:c, base:ktCountRaw(c, g.id), from, inQ:0, use:0, wq:0});
   }
   const froms = [...res.values()].filter(Boolean).map(x => x.from).sort();
-  if (froms.length){ const a = froms[0], cons = new Map(), ins = new Map();
+  if (froms.length){ const a = froms[0], cons = new Map(), ins = new Map(), wst = new Map();
     /* per distinct start day (counts differ by ingredient), work the sums once */
-    for (const f of [...new Set(froms)]){ cons.set(f, ktCons(f, d).use); ins.set(f, ktIn(f, d)); }
-    for (const [id, x] of res) if (x){ x.inQ = ins.get(x.from).get(id) || 0; x.use = cons.get(x.from).get(id) || 0; x.qty = x.base + x.inQ - x.use; }
+    for (const f of [...new Set(froms)]){ cons.set(f, ktCons(f, d).use); ins.set(f, ktIn(f, d)); wst.set(f, ktWaste(f, d)); }
+    for (const [id, x] of res) if (x){ x.inQ = ins.get(x.from).get(id) || 0; x.use = cons.get(x.from).get(id) || 0; x.wq = wst.get(x.from).get(id) || 0; x.qty = x.base + x.inQ - x.use - x.wq; }
     res.firstFrom = a; }
   return res;
 }
@@ -121,13 +128,14 @@ function viewKitchen(){
   const t = S.ktTab || "live";
   return `<div class="bar"><h2>الوصفات والمخزون</h2></div>${readonlyNote()}
     <div class="actions" style="justify-content:space-between;flex-wrap:wrap;gap:8px"><div class="seg" role="tablist" aria-label="القسم">
-      ${[["live","المخزون الحي"],["po","طلبات الشراء"],["recipes","الوصفات"],["prep","التحضير"],["var","النظري والفعلي"],["ings","المكونات"]].map(([k, l]) => `<button type="button" data-ktt="${k}" class="${t === k ? "on" : ""}">${l}</button>`).join("")}</div>
-      <div class="actions">${S.canWrite ? `<button class="btn" type="button" id="kt_count">تسجيل جرد</button><button class="btn ghost" type="button" id="kt_ing">مكوّن جديد</button>` : ""}${S.canEdit ? `<button class="btn ghost" type="button" id="kt_paste">لصق من Claude</button>` : ""}</div></div>
+      ${[["live","المخزون الحي"],["po","طلبات الشراء"],["recipes","الوصفات"],["prep","التحضير"],["waste","الهدر"],["var","النظري والفعلي"],["ings","المكونات"]].map(([k, l]) => `<button type="button" data-ktt="${k}" class="${t === k ? "on" : ""}">${l}</button>`).join("")}</div>
+      <div class="actions">${S.canWrite ? `<button class="btn" type="button" id="kt_count">تسجيل جرد</button><button class="btn ghost" type="button" id="kt_waste">تسجيل هدر</button><button class="btn ghost" type="button" id="kt_ing">مكوّن جديد</button>` : ""}${S.canEdit ? `<button class="btn ghost" type="button" id="kt_paste">لصق من Claude</button>` : ""}</div></div>
     <div id="list"></div>`;
 }
 function bindKitchen(){
   document.querySelectorAll("[data-ktt]").forEach(b => b.onclick = () => { S.ktTab = b.dataset.ktt; render(); });
   if ($("#kt_count")) $("#kt_count").onclick = () => ktOpenCount();
+  if ($("#kt_waste")) $("#kt_waste").onclick = () => ktOpenWaste();
   if ($("#kt_ing")) $("#kt_ing").onclick = () => ktOpenIng();
   if ($("#kt_paste")) $("#kt_paste").onclick = ktPaste;
 }
@@ -140,6 +148,7 @@ function renderKitchen(){
   if (t === "var") return ktVar(el);
   if (t === "po") return ktPO(el);
   if (t === "prep") return ktBatches(el);
+  if (t === "waste") return ktWasteTab(el);
   return ktLive(el);
 }
 
@@ -161,14 +170,14 @@ function ktLive(el){
       <div class="kpi"><span class="l">مبيعات لها وصفات (30 يوماً)</span><span class="v num">${pct(covPct)}</span><span class="small muted">كلما اقتربت من 100% كان الرصيد أدق</span></div>
       <div class="kpi"><span class="l">آخر جرد</span><span class="v num">${C.length ? dmy(C[C.length - 1].date) : "—"}</span><span class="small muted">${C.length ? `${C.length} جرد مسجّل` : "سجّل أول جرد ليبدأ الحساب"}</span></div></div>
     ${covPct < 0.95 && cov.noRec.size ? `<div class="note warn" style="margin-bottom:12px">أصناف تُباع بلا وصفة، فلا يُخصم ما تستهلكه: ${[...cov.noRec.values()].sort((p, q) => q.v - p.v).slice(0, 6).map(m => `<b>${esc(m.name)}</b>`).join("، ")}. أكملها من تبويب «الوصفات».</div>` : ""}
-    <div class="card tw"><table><thead><tr><th>المكوّن</th><th class="n">الرصيد المتوقع</th><th class="n">آخر جرد</th><th class="n">وارد منذ الجرد</th><th class="n">استهلاك المبيعات منذ الجرد</th><th class="n">متوسط يومي</th><th class="n">يكفي</th><th>الحالة</th></tr></thead><tbody>
+    <div class="card tw"><table><thead><tr><th>المكوّن</th><th class="n">الرصيد المتوقع</th><th class="n">آخر جرد</th><th class="n">وارد منذ الجرد</th><th class="n">استهلاك المبيعات منذ الجرد</th><th class="n">هدر منذ الجرد</th><th class="n">متوسط يومي</th><th class="n">يكفي</th><th>الحالة</th></tr></thead><tbody>
     ${rows.map(r => `<tr class="click" data-kting="${esc(r.g.id)}"><td><b>${esc(r.g.name)}</b><small class="muted"> ${esc(r.g.unit || "")}</small></td>
       <td class="n">${r.q == null ? `<span class="muted">لا جرد</span>` : `<b class="num">${ktQ(r.q)}</b>`}</td>
       <td class="n">${r.x ? `<span class="num">${ktQ(r.x.base)}</span><br><small class="muted num">${dmy(r.x.count.date)}</small>` : "—"}</td>
-      <td class="n num">${r.x ? ktQ(r.x.inQ) : "—"}</td><td class="n num">${r.x ? ktQ(r.x.use) : "—"}</td>
+      <td class="n num">${r.x ? ktQ(r.x.inQ) : "—"}</td><td class="n num">${r.x ? ktQ(r.x.use) : "—"}</td><td class="n num">${r.x && r.x.wq ? ktQ(r.x.wq) : "—"}</td>
       <td class="n num">${r.rate ? ktQ(r.rate) : "—"}</td><td class="n">${r.left == null ? "—" : `<span class="num">${r.left >= 1 ? Math.floor(r.left) : "أقل من 1"}</span> يوم`}</td>
       <td>${r.lv ? `<span class="pill ${LV[r.lv][1]}">${LV[r.lv][0]}</span>` : "—"}</td></tr>`).join("")}</tbody></table></div>
-    <p class="small muted">الرصيد المتوقع = آخر جرد + ما دخل بالفواتير (أصناف المخزون في الفاتورة) − ما استهلكته مبيعات الكاشير حسب الوصفات. «اطلب قريباً» عند بلوغ الحد الأدنى أو حين لا يكفي ليوم ونصف.</p>`;
+    <p class="small muted">الرصيد المتوقع = آخر جرد + ما دخل بالفواتير (أصناف المخزون في الفاتورة) − ما استهلكته مبيعات الكاشير حسب الوصفات − الهدر المسجّل. «اطلب قريباً» عند بلوغ الحد الأدنى أو حين لا يكفي ليوم ونصف.</p>`;
   el.querySelectorAll("[data-kting]").forEach(tr => tr.onclick = () => ktOpenIng(tr.dataset.kting));
 }
 
@@ -210,11 +219,11 @@ function ktVar(el){
   if (!before.some(c => c.id === S.ktV0)) S.ktV0 = before[before.length - 1].id;
   const c0 = before.find(c => c.id === S.ktV0), a = addDays(c0.date, 1), b = c1.date;
   if (ktNeedOld(a, el, renderKitchen)) return;
-  const cons = ktCons(a, b), ins = ktIn(a, b), days = daysBetween(a, b);
+  const cons = ktCons(a, b), ins = ktIn(a, b), wst = ktWaste(a, b), days = daysBetween(a, b), wVal = sumBy(ktWasteL(a, b), ktWVal);
   ktEq = new WeakMap();
   const rows = ktRaws().filter(g => has((c0.qty || {})[g.id]) && has((c1.qty || {})[g.id])).map(g => {
-    const o = ktCountRaw(c0, g.id), i = ins.get(g.id) || 0, u = cons.use.get(g.id) || 0, ex = o + i - u, ac = ktCountRaw(c1, g.id), df = ac - ex, p = ktPrice(g, b);
-    return {g, o, i, u, ex, ac, df, val: df * p, rel: u > 0 ? df / u : null}; }).sort((p, q) => p.val - q.val);
+    const o = ktCountRaw(c0, g.id), i = ins.get(g.id) || 0, u = cons.use.get(g.id) || 0, w = wst.get(g.id) || 0, ex = o + i - u - w, ac = ktCountRaw(c1, g.id), df = ac - ex, p = ktPrice(g, b);
+    return {g, o, i, u, w, ex, ac, df, val: df * p, rel: u > 0 ? df / u : null}; }).sort((p, q) => p.val - q.val);
   const loss = sumBy(rows.filter(r => r.val < 0), r => r.val), gain = sumBy(rows.filter(r => r.val > 0), r => r.val), sales = cons.amt;
   const opt = (L, v) => L.map(c => `<option value="${esc(c.id)}" ${c.id === v ? "selected" : ""}>${dmy(c.date)}</option>`).join("");
   el.innerHTML = `<div class="actions" style="margin-bottom:12px;flex-wrap:wrap"><label class="small">من جرد <select id="kv0">${opt(before, c0.id)}</select></label><label class="small">إلى جرد <select id="kv1">${opt(C.slice(1), c1.id)}</select></label>
@@ -223,12 +232,13 @@ function ktVar(el){
       <div class="kpi ${loss < -0.005 ? "warn" : ""}"><span class="l">قيمة النقص</span><span class="v num">${fmt(-loss)}</span><span class="small muted">مكونات أقل مما يجب</span></div>
       <div class="kpi"><span class="l">قيمة الزيادة</span><span class="v num">${fmt(gain)}</span><span class="small muted">مكونات أكثر مما يجب</span></div>
       <div class="kpi dark"><span class="l">صافي الفرق من المبيعات</span><span class="v num">${sales ? pct(-(loss + gain) / sales) : "—"}</span><span class="small muted">مبيعات الفترة ${fmt(sales)}</span></div>
-      <div class="kpi"><span class="l">مبيعات لها وصفات</span><span class="v num">${pct(cons.amt ? cons.amtR / cons.amt : 0)}</span><span class="small muted">الأصناف بلا وصفة تظهر نقصاً زائفاً</span></div></div>
-    <div class="card tw"><table><thead><tr><th>المكوّن</th><th class="n">الجرد الأول</th><th class="n">+ الوارد</th><th class="n">− استهلاك المبيعات</th><th class="n">= المفترض</th><th class="n">الجرد الفعلي</th><th class="n">الفرق</th><th class="n">من الاستهلاك</th><th class="n">القيمة</th></tr></thead><tbody>
-    ${rows.map(r => `<tr><td><b>${esc(r.g.name)}</b><small class="muted"> ${esc(r.g.unit || "")}</small></td><td class="n num">${ktQ(r.o)}</td><td class="n num">${ktQ(r.i)}</td><td class="n num">${ktQ(r.u)}</td><td class="n num">${ktQ(r.ex)}</td><td class="n num"><b>${ktQ(r.ac)}</b></td>
+      <div class="kpi"><span class="l">الهدر المسجّل</span><span class="v num">${fmt(wVal)}</span><span class="small muted">${sales ? `${pct(wVal / sales)} من المبيعات · ` : ""}محسوب ضمن المفترض</span></div></div>
+    ${cons.amt && cons.amtR / cons.amt < 0.95 ? `<p class="small muted" style="margin:-6px 0 10px">مبيعات لها وصفات: <b class="num">${pct(cons.amtR / cons.amt)}</b> — الأصناف بلا وصفة تظهر نقصاً زائفاً.</p>` : ""}
+    <div class="card tw"><table><thead><tr><th>المكوّن</th><th class="n">الجرد الأول</th><th class="n">+ الوارد</th><th class="n">− استهلاك المبيعات</th><th class="n">− الهدر</th><th class="n">= المفترض</th><th class="n">الجرد الفعلي</th><th class="n">الفرق</th><th class="n">من الاستهلاك</th><th class="n">القيمة</th></tr></thead><tbody>
+    ${rows.map(r => `<tr><td><b>${esc(r.g.name)}</b><small class="muted"> ${esc(r.g.unit || "")}</small></td><td class="n num">${ktQ(r.o)}</td><td class="n num">${ktQ(r.i)}</td><td class="n num">${ktQ(r.u)}</td><td class="n num">${r.w ? ktQ(r.w) : "—"}</td><td class="n num">${ktQ(r.ex)}</td><td class="n num"><b>${ktQ(r.ac)}</b></td>
       <td class="n"><b class="num" style="color:${r.df < -1e-6 ? "var(--bad,#C62828)" : r.df > 1e-6 ? "#1B7A57" : "inherit"}">${r.df > 0 ? "+" : ""}${ktQ(r.df)}</b></td>
-      <td class="n num">${r.rel == null ? "—" : pct(r.rel)}</td><td class="n">${money(r.val)}</td></tr>`).join("") || `<tr><td colspan="9" class="empty">لا توجد مكونات جُردت في الجردين</td></tr>`}</tbody></table></div>
-    <p class="small muted">النقص يعني: هدر لم يُسجَّل، أو حصص أكبر من الوصفة، أو فاتورة لم تُذكر فيها أصناف المخزون، أو فقد. الزيادة تعني غالباً: وصفة أكبر من الفعلي، أو بيع غير مسجّل في الكاشير لم يستهلك… راجع أي مكوّن فرقه أكثر من 3% من استهلاكه.</p>`;
+      <td class="n num">${r.rel == null ? "—" : pct(r.rel)}</td><td class="n">${money(r.val)}</td></tr>`).join("") || `<tr><td colspan="10" class="empty">لا توجد مكونات جُردت في الجردين</td></tr>`}</tbody></table></div>
+    <p class="small muted">النقص (بعد خصم الهدر المسجّل) يعني: هدر لم يُسجَّل، أو حصص أكبر من الوصفة، أو فاتورة لم تُذكر فيها أصناف المخزون، أو فقد. الزيادة تعني غالباً: وصفة أكبر من الفعلي، أو بيع غير مسجّل في الكاشير لم يستهلك… راجع أي مكوّن فرقه أكثر من 3% من استهلاكه.</p>`;
   $("#kv0").onchange = e => { S.ktV0 = e.target.value; ktVar(el); };
   $("#kv1").onchange = e => { S.ktV1 = e.target.value; S.ktV0 = null; ktVar(el); };
 }
@@ -317,8 +327,8 @@ function ktOpenCount(id){
     <div class="tw"><table><thead><tr><th>المكوّن</th><th class="n">المتوقع</th><th>المعدود</th></tr></thead><tbody id="kc_rows"></tbody></table></div>
     <div class="actions"><button class="btn" type="submit">حفظ الجرد</button><button class="btn ghost" type="button" id="kc_x">إغلاق</button>${x && S.canEdit ? `<button class="btn danger sm" type="button" id="kc_del">حذف</button>` : ""}</div></form>`;
   $("#modal").classList.add("open"); $("#kc_x").onclick = closeModal;
-  const rowsFor = d => { const st = ktStock(addDays(d, -1)), use = ktCons(d, d).use, ins = ktIn(d, d);
-    $("#kc_rows").innerHTML = [...G].sort((p, q) => ktIsPrep(p) - ktIsPrep(q)).map(g => { const s = ktIsPrep(g) ? null : st.get(g.id), ex = s ? s.qty + (ins.get(g.id) || 0) - (use.get(g.id) || 0) : null, v = x && has((x.qty || {})[g.id]) ? x.qty[g.id] : "";
+  const rowsFor = d => { const st = ktStock(addDays(d, -1)), use = ktCons(d, d).use, ins = ktIn(d, d), ws = ktWaste(d, d);
+    $("#kc_rows").innerHTML = [...G].sort((p, q) => ktIsPrep(p) - ktIsPrep(q)).map(g => { const s = ktIsPrep(g) ? null : st.get(g.id), ex = s ? s.qty + (ins.get(g.id) || 0) - (use.get(g.id) || 0) - (ws.get(g.id) || 0) : null, v = x && has((x.qty || {})[g.id]) ? x.qty[g.id] : "";
       return `<tr><td><b>${esc(g.name)}</b><small class="muted"> ${esc(g.unit || "")}${ktIsPrep(g) ? " · محضّر" : ""}</small></td><td class="n num">${ex == null ? "—" : ktQ(ex)}</td><td><input data-kcq="${esc(g.id)}" type="number" step="0.001" min="0" inputmode="decimal" value="${v}" style="max-width:140px"></td></tr>`; }).join(""); };
   rowsFor(d0); $("#kc_d").onchange = () => { const keep = {}; document.querySelectorAll("[data-kcq]").forEach(i => keep[i.dataset.kcq] = i.value); rowsFor($("#kc_d").value || today()); document.querySelectorAll("[data-kcq]").forEach(i => { if (keep[i.dataset.kcq] !== undefined) i.value = keep[i.dataset.kcq]; }); };
   if ($("#kc_del")) armDelete($("#kc_del"), async () => { if (await archive("ingCounts", id)) closeModal(); });
@@ -414,4 +424,73 @@ function ktOpenBatch(id){
   $("#fkb").onsubmit = async e => { e.preventDefault(); const i = n($("#kb_i").value), o = n($("#kb_o").value);
     if (!(i > 0) || !(o > 0)){ toast("أدخل الداخل والناتج"); return; } if (o > i * 1.5){ toast("الناتج أكبر بكثير من الداخل؛ راجع الأرقام"); return; }
     if (await recWrite("batches", id || null, {date:$("#kb_d").value, ing:$("#kb_g").value, inW:Math.round(i * 1000) / 1000, outW:Math.round(o * 1000) / 1000, notes:$("#kb_n").value.trim()}, null, "تم حفظ الدفعة")) closeModal(); };
+}
+
+/* ================= الهدر: السجل والملخص ================= */
+function ktWasteTab(el){
+  const d = today(), P = S.ktWP || "30", a = P === "m" ? d.slice(0, 8) + "01" : P === "pm" ? addDays(d.slice(0, 8) + "01", -1).slice(0, 8) + "01" : addDays(d, -(+P - 1)), b = P === "pm" ? addDays(d.slice(0, 8) + "01", -1) : d;
+  if (ktNeedOld(a, el, renderKitchen)) return;
+  const L = ktWasteL(a, b).map(w => ({w, g:ktIng(w.ing), v:ktWVal(w)})).sort((x, y) => (y.w.date || "").localeCompare(x.w.date || "") || n(y.w.at) - n(x.w.at));
+  const tot = sumBy(L, x => x.v), sales = ktCons(a, b).amt;
+  const byR = new Map(), byG = new Map();
+  L.forEach(x => { const r = x.w.reason || "أخرى"; byR.set(r, (byR.get(r) || 0) + x.v); const k = x.w.ing, m = byG.get(k) || {g:x.g, q:0, v:0}; m.q += n(x.w.q); m.v += x.v; byG.set(k, m); });
+  const R = [...byR].sort((p, q) => q[1] - p[1]), G = [...byG.values()].sort((p, q) => q.v - p.v);
+  const bar = (v, mx) => `<span style="display:inline-block;height:8px;border-radius:4px;background:var(--red,#C1121F);opacity:.75;width:${mx ? Math.max(3, v / mx * 100) : 0}%;vertical-align:middle"></span>`;
+  const staff = byR.get("وجبات الموظفين") || 0;
+  el.innerHTML = `<div class="actions" style="justify-content:space-between;flex-wrap:wrap;margin-bottom:12px"><div class="seg">${[["7","7 أيام"],["30","30 يوماً"],["m","هذا الشهر"],["pm","الشهر السابق"]].map(([k, l]) => `<button type="button" data-kwp="${k}" class="${P === k ? "on" : ""}">${l}</button>`).join("")}</div>
+      <span class="small muted">من <span class="num">${dmy(a)}</span> إلى <span class="num">${dmy(b)}</span></span></div>
+    <div class="grid g4" style="margin-bottom:14px">
+      <div class="kpi ${sales && tot / sales > 0.02 ? "warn" : ""}"><span class="l">قيمة الهدر</span><span class="v num">${fmt(tot)}</span><span class="small muted">بسعر آخر شراء</span></div>
+      <div class="kpi dark"><span class="l">من المبيعات</span><span class="v num">${sales ? pct(tot / sales) : "—"}</span><span class="small muted">الجيد أقل من 2%</span></div>
+      <div class="kpi"><span class="l">أكبر سبب</span><span class="v" style="font-size:20px">${R.length ? esc(R[0][0]) : "—"}</span><span class="small muted">${R.length ? fmt(R[0][1]) : "لا هدر مسجّل"}</span></div>
+      <div class="kpi"><span class="l">وجبات الموظفين</span><span class="v num">${fmt(staff)}</span><span class="small muted">تُسجّل هنا حتى لا تظهر نقصاً</span></div></div>
+    ${L.length ? `<div class="grid g2" style="margin-bottom:14px">
+      <div class="card"><h3 style="margin:0 0 10px;font-size:15px">حسب السبب</h3><table><tbody>${R.map(([r, v]) => `<tr><td>${esc(r)}</td><td style="width:45%">${bar(v, R[0][1])}</td><td class="n">${money(v)}</td><td class="n small muted num">${pct(tot ? v / tot : 0)}</td></tr>`).join("")}</tbody></table></div>
+      <div class="card"><h3 style="margin:0 0 10px;font-size:15px">أكثر المكونات هدراً</h3><table><tbody>${G.slice(0, 8).map(m => `<tr><td>${esc(m.g ? m.g.name : "—")}</td><td class="n num small">${ktQ(m.q)} ${esc(m.g ? m.g.unit || "" : "")}</td><td style="width:38%">${bar(m.v, G[0].v)}</td><td class="n">${money(m.v)}</td></tr>`).join("")}</tbody></table></div></div>` : ""}
+    <div class="card tw"><table><thead><tr><th>التاريخ</th><th>المكوّن</th><th class="n">الكمية</th><th>السبب</th><th class="n">القيمة</th><th>ملاحظات</th></tr></thead><tbody>
+    ${L.slice(0, 200).map(x => `<tr class="click" data-kw="${esc(x.w.id)}"><td class="num">${dmy(x.w.date)}</td><td><b>${esc(x.g ? x.g.name : "—")}</b></td><td class="n num">${ktQ(x.w.q)} <small class="muted">${esc(x.g ? x.g.unit || "" : "")}</small></td>
+      <td>${esc(x.w.reason || "")}</td><td class="n">${money(x.v)}</td><td class="small muted">${esc(x.w.notes || "")}</td></tr>`).join("") || `<tr><td colspan="6" class="empty">لا هدر مسجّل في الفترة.${S.canWrite ? " سجّله من «تسجيل هدر» في الأعلى." : ""}</td></tr>`}</tbody></table></div>
+    <p class="small muted">سجّل كل ما يخرج من المخزون بلا بيع: التالف، المنتهي، المحروق، ما سقط، الطلبات المرتجعة، ووجبات الموظفين. يُخصم من المخزون الحي ومن «المفترض» في تقرير النظري والفعلي، فيبقى الفرق هناك هو غير المفسَّر فقط.</p>`;
+  el.querySelectorAll("[data-kwp]").forEach(b => b.onclick = () => { S.ktWP = b.dataset.kwp; ktWasteTab(el); });
+  el.querySelectorAll("[data-kw]").forEach(tr => tr.onclick = () => ktOpenWaste(tr.dataset.kw));
+}
+/* تسجيل هدر: عدة مكونات في مرة واحدة، لكل سطر الكمية والسبب، والقيمة تُحسب أثناء الكتابة. تعديل سجل قائم يفتح سطره وحده. */
+function ktOpenWaste(id){
+  const G = [...(S.ingredients || [])].sort((p, q) => p.name < q.name ? -1 : 1); if (!G.length){ toast("أضف المكونات أولاً"); return; }
+  const x = id ? (S.waste || []).find(w => w.id === id) : null;
+  let L = x ? [{ing:x.ing, q:x.q, reason:x.reason || "تالف أو فاسد"}] : [{ing:"", q:"", reason:S.ktWLast || "تالف أو فاسد"}];
+  const val = d => sumBy(L, l => { const g = ktIng(l.ing); return g ? n(l.q) * ktPrice(g, d) : 0; });
+  const draw = () => {
+    const d = $("#kw_d").value || today();
+    $("#kw_rows").innerHTML = L.map((l, i) => { const g = ktIng(l.ing);
+      return `<div class="sp-row" style="flex-wrap:wrap"><select data-kwi="${i}" aria-label="المكوّن" style="flex:2 1 180px"><option value="">— المكوّن —</option>${G.map(z => `<option value="${esc(z.id)}" ${z.id === l.ing ? "selected" : ""}>${esc(z.name)} (${esc(z.unit || "")})${ktIsPrep(z) ? " · محضّر" : ""}</option>`).join("")}</select>
+        <input data-kwq="${i}" type="number" step="0.001" min="0" inputmode="decimal" placeholder="الكمية" value="${l.q === "" ? "" : l.q}" aria-label="الكمية" style="flex:1 1 90px"><span class="small muted" style="min-width:56px" data-kwv="${i}">${g ? esc(g.unit || "") : ""}${g && n(l.q) ? ` · ${fmt(n(l.q) * ktPrice(g, d))}` : ""}</span>
+        <select data-kwr="${i}" aria-label="السبب" style="flex:1.4 1 150px">${KT_WREASONS.map(r => `<option ${r === l.reason ? "selected" : ""}>${r}</option>`).join("")}</select>
+        ${x ? "" : `<button type="button" class="btn danger sm" data-kwd="${i}" aria-label="حذف السطر">×</button>`}</div>`; }).join("");
+    $("#kw_sum").innerHTML = `القيمة <b class="num">${fmt(val(d))}</b> ر.س`;
+    document.querySelectorAll("[data-kwi]").forEach(e => e.onchange = () => { L[+e.dataset.kwi].ing = e.value; draw(); });
+    /* typing a quantity updates the line's value and the total in place (no redraw, so the focus is never lost) */
+    document.querySelectorAll("[data-kwq]").forEach(e => e.oninput = () => { const i = +e.dataset.kwq, l = L[i], g = ktIng(l.ing), dd = $("#kw_d").value || today(); l.q = e.value;
+      const sp = document.querySelector(`[data-kwv="${i}"]`); if (sp) sp.textContent = `${g ? g.unit || "" : ""}${g && n(l.q) ? ` · ${fmt(n(l.q) * ktPrice(g, dd))}` : ""}`;
+      $("#kw_sum").innerHTML = `القيمة <b class="num">${fmt(val(dd))}</b> ر.س`; });
+    document.querySelectorAll("[data-kwr]").forEach(e => e.onchange = () => { L[+e.dataset.kwr].reason = e.value; S.ktWLast = e.value; });
+    document.querySelectorAll("[data-kwd]").forEach(b => b.onclick = () => { L.splice(+b.dataset.kwd, 1); if (!L.length) L.push({ing:"", q:"", reason:S.ktWLast || "تالف أو فاسد"}); draw(); });
+  };
+  $("#sheet").innerHTML = `<form class="entry" id="fkw"><h3 style="margin:0">${x ? "تعديل هدر" : "تسجيل هدر"}</h3>
+    <div class="grid g2"><div class="f"><label for="kw_d">التاريخ</label><input id="kw_d" type="date" required max="${today()}" value="${x ? x.date : today()}"></div>
+      <div class="f"><label for="kw_n">ملاحظات</label><input id="kw_n" value="${esc(x ? x.notes || "" : "")}" placeholder="مثال: الثلاجة توقفت ليلاً"></div></div>
+    <p class="small muted" style="margin:0">الكمية بوحدة المكوّن (0.250 = ربع كجم). المحضّر (مثل الشاورما المشوية) يُسجَّل كما هو، ويخصم البرنامج ما صُنع منه.</p>
+    <div id="kw_rows"></div><div class="actions">${x ? "" : `<button type="button" class="btn ghost sm" id="kw_add">+ مكوّن</button>`}<span id="kw_sum" class="small"></span></div>
+    <div class="actions"><button class="btn" type="submit">حفظ</button><button class="btn ghost" type="button" id="kw_x">إغلاق</button>${x && S.canEdit ? `<button class="btn danger sm" type="button" id="kw_del">حذف</button>` : ""}</div></form>`;
+  $("#modal").classList.add("open"); $("#kw_x").onclick = closeModal; draw();
+  $("#kw_d").onchange = draw;
+  if ($("#kw_add")) $("#kw_add").onclick = () => { L.push({ing:"", q:"", reason:S.ktWLast || L[L.length - 1].reason}); draw(); };
+  if ($("#kw_del")) armDelete($("#kw_del"), async () => { if (await archive("waste", id)) closeModal(); });
+  $("#fkw").onsubmit = async e => { e.preventDefault();
+    const d = $("#kw_d").value, notes = $("#kw_n").value.trim(), ok = L.filter(l => l.ing && n(l.q) > 0);
+    if (!ok.length){ toast("اختر المكوّن وأدخل الكمية"); return; }
+    if (L.some(l => (l.ing && !(n(l.q) > 0)) || (!l.ing && n(l.q) > 0))){ toast("أكمل كل سطر: المكوّن والكمية"); return; }
+    let k = 0; const at = Date.now();
+    for (const l of ok) if (await recWrite("waste", x ? id : null, {date:d, ing:l.ing, q:Math.round(n(l.q) * 1000) / 1000, reason:l.reason, notes, at:at + k}, null, "")) k++;
+    if (k){ closeModal(); toast(x ? "تم حفظ التعديل" : `سُجّل الهدر (${k} ${k > 1 ? "مكونات" : "مكوّن"})`); } };
 }
