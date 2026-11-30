@@ -4,7 +4,7 @@
 import * as F from "./fb.js";
 import { firebaseConfig } from "./firebase-config.js";
 
-const VERSION = "2.18.0";
+const VERSION = "2.18.1";
 /* the screen language (per device): Arabic or English; the receipt and kitchen ticket stay Arabic */
 const isEn = () => !!(window.aqLang && window.aqLang() === "en");
 const langLink = id => `<button type="button" class="link" id="${id}" data-noi18n style="color:var(--mut);font-size:14px">${isEn() ? "العربية" : "English"}</button>`;
@@ -617,14 +617,19 @@ function remoteApproval(title, ok) {
   const obs = new MutationObserver(() => { if (!document.body.contains($("#rcan") || document.createElement("i")) || !$("#rwait")) { stop(); obs.disconnect(); } }); obs.observe(document.body, { childList: true });
 }
 
+/* حدود دستور الحوكمة (المادة 4): أقصى خصم برمز المدير، وسقف الصرف اليومي من الدرج. يغيّرها المالك من «الإيصال والإعدادات» */
+const GOV_DEF = { disc: 30, drawerDay: 300 };
+const govCfg = () => ({ ...GOV_DEF, ...(S.config?.limits || {}) });
+const FREE_MEAL = "وجبة مجانية";
 function openDiscount() {
   const d = S.cart.discount || { kind: "amt", value: 0, reason: "" };
   modal(`${mh("خصم على الطلب")}<div class="mdl-b">
     <p class="small muted" style="margin:0 0 6px">نوع الخصم: اختر أولاً</p>
     <div style="display:flex;gap:10px;margin-bottom:12px"><button data-k="amt" class="btn ${d.kind === "amt" ? "" : "ghost"}" style="flex:1;min-height:52px;font-size:16px">مبلغ ثابت (ر.س)</button><button data-k="pct" class="btn ${d.kind === "pct" ? "" : "ghost"}" style="flex:1;min-height:52px;font-size:16px">نسبة مئوية %</button></div>
     <div class="f"><label for="dv" id="dvl">${d.kind === "pct" ? "النسبة %" : "المبلغ (ر.س)"}</label><input id="dv" type="number" inputmode="decimal" min="0" step="0.5" dir="ltr" value="${d.value || ""}"></div>
+    <label class="dfree"><input type="checkbox" id="dfm" ${d.free ? "checked" : ""}> وجبة مجانية: ضيافة أو وجبة موظف (خصم 100%)</label>
     <div class="f"><label for="dr">السبب (يظهر في التقرير)</label><input id="dr" value="${esc(d.reason)}" placeholder="مثال: عميل دائم، تعويض تأخير"></div>
-    <p class="small muted" style="margin:0">المجموع قبل الخصم: ${money(subtotal())} ر.س</p>
+    <p class="small muted" style="margin:0">المجموع قبل الخصم: ${money(subtotal())} ر.س · أقصى خصم <span class="num">${govCfg().disc}%</span> إلا الوجبة المجانية</p>
     <p style="margin:6px 0 0;font-weight:700" id="dpv"></p></div>
     <div class="mdl-f">${S.cart.discount ? `<button class="btn ghost" id="drm" style="margin-inline-end:auto;color:var(--bad)">إزالة الخصم</button>` : ""}<button class="btn ghost" data-close>إلغاء</button><button class="btn" id="dok">تطبيق</button></div>`);
   let kind = d.kind;
@@ -632,12 +637,15 @@ function openDiscount() {
     $("#dpv").innerHTML = v > 0 ? `الخصم <span class="num">${money(a)}</span> ر.س · الإجمالي بعد الخصم <span class="num">${money(r2(st - a))}</span> ر.س` : ""; };
   $$("#ov [data-k]").forEach(b => b.onclick = () => { kind = b.dataset.k; $$("#ov [data-k]").forEach(x => x.classList.toggle("ghost", x !== b)); pv(); });
   $("#dv").oninput = pv; pv();
+  const fm = () => { const on = $("#dfm").checked; if (on) { kind = "pct"; $("#dv").value = 100; $$("#ov [data-k]").forEach(x => x.classList.toggle("ghost", x.dataset.k !== "pct")); } $("#dv").disabled = on; $$("#ov [data-k]").forEach(x => x.disabled = on); pv(); };
+  $("#dfm").onchange = fm; if (d.free) fm();
   $("#drm") && ($("#drm").onclick = () => { S.cart.discount = null; closeModal(); drawCart(); });
-  $("#dok").onclick = () => { const v = r2($("#dv").value), reason = $("#dr").value.trim();
+  $("#dok").onclick = () => { const free = $("#dfm").checked, v = free ? 100 : r2($("#dv").value), reason = $("#dr").value.trim(), st = subtotal(), cap = +govCfg().disc;
     if (!(v > 0)) return toast("أدخل قيمة الخصم", true); if (kind === "pct" && v > 100) return toast("النسبة لا تتجاوز 100%", true);
-    if (kind === "amt" && v > subtotal()) return toast("الخصم أكبر من المجموع", true);
-    if (!reason) return toast("اكتب سبب الخصم", true);
-    S.cart.discount = { kind, value: v, reason, by: "manager", via: S.mgrOk?.via || "pin", approval: S.mgrOk?.id || "", at: Date.now(), cashierId: S.cashier.id }; closeModal(); drawCart(); };
+    if (kind === "amt" && v > st) return toast("الخصم أكبر من المجموع", true);
+    if (!free && (kind === "pct" ? v : st ? v / st * 100 : 0) > cap + 1e-9) return toast(`أقصى خصم ${cap}% من الطلب (${m2(r2(st * cap / 100))} ر.س). الوجبة المجانية لها خيار مستقل`, true);
+    if (!reason) return toast(free ? "اكتب لمن الوجبة المجانية (ضيافة أو اسم الموظف)" : "اكتب سبب الخصم", true);
+    S.cart.discount = { kind: free ? "pct" : kind, value: v, reason: free ? `${FREE_MEAL}: ${reason}` : reason, ...(free ? { free: true } : {}), by: "manager", via: S.mgrOk?.via || "pin", approval: S.mgrOk?.id || "", at: Date.now(), cashierId: S.cashier.id }; closeModal(); drawCart(); };
 }
 
 /* ----- payment ----- */
@@ -1831,9 +1839,12 @@ function cashOut() {
     <div class="pv-t"><div class="pv-h"><span>البيان</span><span>المبلغ</span><span></span></div><div id="pvb" class="pv-t"></div>
       <button class="btn ghost pv-add" id="pvadd" type="button">${ic("add")}إضافة بند</button></div>
     <div class="pv-tot"><span>الإجمالي</span><b class="money" id="pvt">0.00</b></div>
+    <p class="small muted" style="margin:8px 0 0" id="pvcap"></p>
     <p class="small muted" style="margin:10px 0 0">احتفظ بالفاتورة. كل بند يُسجّل في الوردية ويظهر في تقريرها، ويُدخل في برنامج المحاسبة كمصروف من الدرج.</p></div>
     <div class="mdl-f"><button class="btn ghost" id="mb">رجوع</button><button class="btn" id="mok">حفظ</button></div>`, { mid: true });
   draw(); setTimeout(() => $('#pvb [data-r="0"]')?.focus(), 60);
+  const cap = +govCfg().drawerDay, outToday = () => r2((S.shift.moves || []).filter(m => m.kind === "out" && bizDay(m.at) === bizDay()).reduce((t, m) => t + (+m.amount || 0), 0));
+  $("#pvcap").innerHTML = `سقف الصرف من الدرج <span class="num">${m2(cap)}</span> ر.س في اليوم · صُرف اليوم <span class="num">${m2(outToday())}</span> · المتبقي <b class="num">${m2(Math.max(0, cap - outToday()))}</b>`;
   $("#pvadd").onclick = () => addRow();
   $$("#ov [data-q]").forEach(b => b.onclick = () => { const q = b.dataset.q, e = rows.findIndex(x => !x.r.trim() && !x.a);
     if (e >= 0){ rows[e].r = q; draw(); $(`#pvb [data-a="${e}"]`)?.focus(); } else addRow(q); });
@@ -1843,6 +1854,7 @@ function cashOut() {
     if (!L.length) return toast("أضف بنداً واحداً على الأقل", true);
     const bad = L.findIndex(x => !x.r || !(x.a > 0));
     if (bad >= 0){ toast(L[bad].r ? `أدخل مبلغ «${L[bad].r}»` : "اكتب البيان لكل مبلغ", true); return; }
+    { const left = r2(cap - outToday()), t = r2(L.reduce((s, x) => s + x.a, 0)); if (t > left + 0.004) { toast(left > 0 ? `يتجاوز سقف الصرف اليومي من الدرج: المتبقي اليوم ${m2(left)} ر.س، وما زاد يُصرف من الخزنة` : "وصل الصرف من الدرج اليوم إلى السقف، والباقي يُصرف من الخزنة", true); return; } }
     const at = Date.now(), grp = L.length > 1 ? rid(6) : null;
     S.shift.moves = [...(S.shift.moves || []), ...L.map((x, k) => ({ kind: "out", amount: x.a, reason: x.r, at: at + k, by: S.cashier.name, approved: "manager", via: S.mgrOk?.via || "pin", approval: S.mgrOk?.id || "", ...(grp ? { grp } : {}) }))];
     saveShift(); toast(L.length > 1 ? `تم تسجيل ${L.length} بنود · ${m2(total())}` : "تم تسجيل الصرف"); openShift(); };
@@ -2116,6 +2128,8 @@ function admStore() {
     <div class="f"><label for="swa">رسالة تذكير العميل بواتساب</label><textarea id="swa" rows="5" style="min-height:120px">${esc(S.config.waMsg || WA_DEFAULT)}</textarea>
       <span class="hint">تُستبدل تلقائياً: {الاسم} اسم العميل (يُحذف إن لم يُكتب)، {رقم} رقم الطلب، {المبلغ}، {المطعم}، {الجوال} رقم الطلبات. <button type="button" class="link" id="swr" style="padding:0">استعادة النص الافتراضي</button></span>
       <div class="note" id="swp" data-noi18n style="white-space:pre-line;margin-top:6px"></div></div>
+    <div class="f"><label for="sld">أقصى خصم برمز المدير (%)</label><input id="sld" type="number" min="1" max="100" step="1" dir="ltr" value="${govCfg().disc}"><span class="hint">حسب دستور الحوكمة. الوجبة المجانية (ضيافة أو وجبة موظف) لها خيار مستقل، ومكافأة الولاء لا تخضع له.</span></div>
+    <div class="f"><label for="slp">سقف الصرف اليومي من الدرج (ر.س)</label><input id="slp" type="number" min="0" step="10" dir="ltr" value="${govCfg().drawerDay}"><span class="hint">ما زاد عنه يُصرف من الخزنة لا من الدرج.</span></div>
     <button class="btn" id="ssv">حفظ</button></div>
     <div><p class="small muted" style="margin:0 0 6px">معاينة الإيصال</p><img id="pv" class="rcpt" style="width:300px" alt="معاينة الإيصال"></div></div>`;
   let logo = S.config.logo || null;
@@ -2130,7 +2144,8 @@ function admStore() {
     const store = { name: $("#sn").value.trim(), address: $("#sa").value.trim(), phone: $("#sp").value.trim(), thanks: $("#st").value.trim() };
     if (!store.name) return toast("اسم المطعم مطلوب", true);
     const notes = [...new Set($("#snt").value.split("\n").map(x => x.trim()).filter(Boolean))].slice(0, 30);
-    try { await F.updateDoc(D("config", "main"), { store, cutoff: +$("#sc").value, logo, notes, waMsg: $("#swa").value.trim() || WA_DEFAULT, updatedAt: Date.now() }); toast("تم الحفظ ✓"); } catch (e) { toast("تعذّر الحفظ: " + (e.code || e.message), true); }
+    const limits = { disc: Math.min(100, Math.max(1, Math.round(+$("#sld").value || GOV_DEF.disc))), drawerDay: Math.max(0, +$("#slp").value || 0) };
+    try { await F.updateDoc(D("config", "main"), { store, cutoff: +$("#sc").value, logo, notes, limits, waMsg: $("#swa").value.trim() || WA_DEFAULT, updatedAt: Date.now() }); toast("تم الحفظ ✓"); } catch (e) { toast("تعذّر الحفظ: " + (e.code || e.message), true); }
   };
 }
 function toMonoLogo(file) {

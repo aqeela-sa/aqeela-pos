@@ -12,7 +12,7 @@
    An alert the owner has looked at can be marked «تمت المراجعة»: kept in the settings (audOk, newest last, capped) and hidden
    unless asked for. The limits live in settings.audCfg and are editable from the page. */
 
-const AUD_DEF = {late:3, big:5000, disc:20, drawer:5};
+const AUD_DEF = {late:3, big:5000, disc:30, drawer:5, buy:1000, drawerDay:300};
 const audCfg = () => ({...AUD_DEF, ...(S.settings.audCfg || {})});
 const AUD_TABS = [["alerts","تنبيهات الرقابة"],["log","سجل النشاط"],["pos","رقابة الكاشير"],["arch","الأرشيف"]];
 const AUD_SEV = {3:["مهم","bad"], 2:["للمراجعة","warn"], 1:["معلومة","info"]};
@@ -103,6 +103,9 @@ function audAccAlerts(R){
     if (h.action === "create"){
       if (old) up(2, `سُجّل بعد ${lag} يوم من تاريخه`);
       const amt = audAmt(coll, after); if (amt >= C.big) up(1, `مبلغ كبير: ${fmt(amt)}`);
+      /* the constitution's purchase limit: raw materials and packaging above it go through an approved purchase request */
+      if (coll === "invoices" && C.buy > 0 && amt > C.buy && after && !after.po && isProd(after))
+        up(2, `مشتريات فوق حد الاعتماد (${fmt(C.buy)}) بدون طلب شراء معتمد`);
     } else if (h.action === "edit"){
       D = audDiff(before, after);
       const mon = D.filter(d => d.money), dt = D.find(d => d.k === "date");
@@ -150,6 +153,10 @@ function audPosAlerts(R){
       A.push({src:"pos", key:`pos|${o.id}|low`, at: n(l.at) || n(o.ts), sev: 2, who: l.by || who, act:"تخفيض طلب", what:"الكاشير",
         desc: `${base} · ${fmt(n(f.from))} ← ${fmt(n(l.to))}`, msgs: [`عُدّل الطلب بعد تسجيله فنزل إجماليه ${fmt(r2(n(f.from) - n(l.to)))}`]}); }
   }
+  /* the constitution's daily cap on drawer payouts, per business day */
+  { const byDay = new Map(); for (const z of X.shifts) (z.moves || []).filter(m => m.kind === "out").forEach(m => byDay.set(z.day, r2((byDay.get(z.day) || 0) + n(m.amount))));
+    if (C.drawerDay > 0) for (const [d, t] of byDay) if (t > C.drawerDay + 0.004) A.push({src:"pos", key:`pos|day|${d}|cap`, at: pd(d).getTime() + 86399e3, sev: 3, who: "", act:"تجاوز سقف الدرج", what:"الكاشير",
+      desc: `${dmy(d)} · صُرف ${fmt(t)} من الدرج`, msgs: [`السقف اليومي ${fmt(C.drawerDay)}، والزيادة ${fmt(r2(t - C.drawerDay))}`]}); }
   for (const z of X.shifts){
     (z.moves || []).filter(m => m.kind === "out").forEach((m, k) => A.push({src:"pos", key:`pos|${z.id}|out|${m.at || k}`, at: n(m.at) || n(z.openedAt), sev: 1,
       who: m.by || "", act:"صرف من الدرج", what:"الكاشير", desc: `${m.reason || ""} · ${fmt(n(m.amount))}`, msgs: [AUD_VIA[m.via] || ""].filter(Boolean)}));
@@ -175,12 +182,14 @@ function audCfgEdit(){
     <div class="grid g2"><div class="f"><label for="au_late">التأخير المسموح في التسجيل (أيام)</label><input id="au_late" type="number" min="0" max="60" step="1" value="${C.late}"></div>
       <div class="f"><label for="au_big">مبلغ كبير يُنبَّه عليه (ر.س)</label><input id="au_big" type="number" min="0" step="100" value="${C.big}"></div>
       <div class="f"><label for="au_disc">خصم الكاشير الذي يُنبَّه عليه (%)</label><input id="au_disc" type="number" min="1" max="100" step="1" value="${C.disc}"></div>
-      <div class="f"><label for="au_dr">فرق الدرج أو الشبكة الذي يُنبَّه عليه (ر.س)</label><input id="au_dr" type="number" min="0" step="1" value="${C.drawer}"></div></div>
+      <div class="f"><label for="au_dr">فرق الدرج أو الشبكة الذي يُنبَّه عليه (ر.س)</label><input id="au_dr" type="number" min="0" step="1" value="${C.drawer}"></div>
+      <div class="f"><label for="au_buy">حد الشراء دون طلب شراء معتمد (ر.س)</label><input id="au_buy" type="number" min="0" step="100" value="${C.buy}"></div>
+      <div class="f"><label for="au_dd">سقف الصرف اليومي من الدرج (ر.س)</label><input id="au_dd" type="number" min="0" step="10" value="${C.drawerDay}"></div></div>
     <p class="small muted" style="margin:0">أي سجل يُضاف أو يُعدَّل بعد تاريخه بأكثر من الأيام المسموحة يظهر في التنبيهات، وكذلك تعديل المبالغ والتواريخ والحذف دائماً.</p>
     <div class="actions"><button class="btn" type="submit">حفظ</button><button class="btn ghost" type="button" id="au_x">إغلاق</button></div></form>`;
   $("#modal").classList.add("open"); $("#au_x").onclick = closeModal;
   $("#faud").onsubmit = async e => { e.preventDefault();
-    const v = {late: Math.max(0, Math.round(n($("#au_late").value))), big: Math.max(0, n($("#au_big").value)), disc: Math.min(100, Math.max(1, n($("#au_disc").value))), drawer: Math.max(0, n($("#au_dr").value))};
+    const v = {late: Math.max(0, Math.round(n($("#au_late").value))), big: Math.max(0, n($("#au_big").value)), disc: Math.min(100, Math.max(1, n($("#au_disc").value))), drawer: Math.max(0, n($("#au_dr").value)), buy: Math.max(0, n($("#au_buy").value)), drawerDay: Math.max(0, n($("#au_dd").value))};
     if (await cfSaveSettings({audCfg: v}, "تم الحفظ")){ closeModal(); renderHistoryList(); } };
 }
 

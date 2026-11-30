@@ -4175,5 +4175,14 @@ window.ACC_EN = {
 "في القيد الافتتاحي": "In the opening entry",
 "الاستبعاد": "Disposal",
 "إهلاك نوفمبر": "November depreciation",
-"قيد الاستخدام": "In use"
+"قيد الاستخدام": "In use",
+"حد الشراء دون طلب شراء معتمد (ر.س)": "Purchase limit without an approved purchase request (SAR)",
+"سقف الصرف اليومي من الدرج (ر.س)": "Daily drawer payout cap (SAR)",
+"بدون طلب شراء معتمد": "without an approved purchase request",
+"مشتريات فوق حد الاعتماد": "Purchase above the approval limit",
+"تجاوز سقف الدرج": "Drawer cap exceeded",
+"صُرف": "paid out",
+"من الدرج": "from the drawer",
+"السقف اليومي": "Daily cap",
+"والزيادة": "over by"
 };

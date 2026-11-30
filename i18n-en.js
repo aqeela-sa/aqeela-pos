@@ -1316,5 +1316,18 @@ window.AQ_EN = {
 "مكافأة الولاء على رقم آخر — أعد الرقم أو ألغِ المكافأة": "The loyalty reward is on another number — re-enter it or cancel the reward",
 "مكافأة الولاء تحتاج جوال العميل — اكتبه أو ألغِ المكافأة": "The loyalty reward needs the customer's mobile — enter it or cancel the reward",
 "عدد الطلبات من 2 إلى 30": "Orders needed: 2 to 30",
-"النسبة من 1 إلى 100": "Percentage: 1 to 100"
+"النسبة من 1 إلى 100": "Percentage: 1 to 100",
+"وجبة مجانية: ضيافة أو وجبة موظف (خصم 100%)": "Free meal: hospitality or staff meal (100% off)",
+"أقصى خصم": "Maximum discount",
+"إلا الوجبة المجانية": "except a free meal",
+"سقف الصرف من الدرج": "Drawer payout cap",
+"ر.س في اليوم": "SAR a day",
+"صُرف اليوم": "paid out today",
+"وصل الصرف من الدرج اليوم إلى السقف، والباقي يُصرف من الخزنة": "Today's drawer payouts reached the cap; pay the rest from the safe",
+"أقصى خصم برمز المدير (%)": "Maximum discount with the manager code (%)",
+"سقف الصرف اليومي من الدرج (ر.س)": "Daily drawer payout cap (SAR)",
+"ما زاد عنه يُصرف من الخزنة لا من الدرج.": "Anything above it is paid from the safe, not the drawer.",
+"حسب دستور الحوكمة. الوجبة المجانية (ضيافة أو وجبة موظف) لها خيار مستقل، ومكافأة الولاء لا تخضع له.": "Per the governance constitution. A free meal (hospitality or staff) has its own option, and the loyalty reward isn't subject to it.",
+"اكتب لمن الوجبة المجانية (ضيافة أو اسم الموظف)": "Write who the free meal is for (hospitality or the staff member's name)",
+"وجبة مجانية": "Free meal"
 };
