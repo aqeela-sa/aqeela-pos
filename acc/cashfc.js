@@ -38,7 +38,26 @@ function cfBasis(){
     const S0 = sumBy(rec, x => x.s); if (S0 > 0){ fee = sumBy(rec, x => x.f) / S0; plat = rec.map(x => ({p:x.p, L:x.L, share:x.s / S0})); }
     else plat = rec.map(x => ({p:x.p, L:x.L, share:1 / Math.max(1, rec.length)}));
   }
-  return {byWd, avg, buyCash, buyBank, salCash, salBank, staffN:staff.length, fee, plat, nDays:sales.length};
+  return {byWd, avg, buyCash, buyBank, salCash, salBank, staff, staffN:staff.length, fee, plat, nDays:sales.length};
+}
+
+/* what is still to pay for a month's salaries on the 1st after it. With a payroll for that month: each line's net (after absences,
+   deductions and the advance taken back) less what was already paid on it. Without one: each active employee's salary less the
+   advances still open (they come off the salary), the first time only; later months are the full salaries. Each part goes out the
+   way that employee is paid (bank transfer or cash). */
+const cfBankPay = x => /تحويل|بنك/.test(String(x || ""));
+function cfSalaryDue(B, ym, first){
+  const P = typeof prDoc === "function" ? prDoc(ym) : null; let c = 0, b = 0, paid = 0;
+  if (P && (P.lines || []).length){
+    for (const l of P.lines){ const k = prCalc(l), st = (S.staff || []).find(x => x.id === l.staffId), left = Math.max(0, k.remain); paid += k.paid + n(l.advance);
+      if (cfBankPay(st && st.payDefault)) b += left; else c += left; }
+    return {c:r2(c), b:r2(b), paid:r2(paid), src:"payroll"}; }
+  for (const x of B.staff){ const adv = first && typeof advBalance === "function" ? Math.min(n(x.salary), Math.max(0, advBalance(x.id))) : 0, left = Math.max(0, n(x.salary) - adv); paid += adv;
+    if (cfBankPay(x.payDefault)) b += left; else c += left; }
+  /* salaries already paid as invoices (category «رواتب…») since the month began: off the cash or bank part they were paid from */
+  if (first){ const L = (S.invoices || []).filter(v => !v.deleted && v.status !== "غير مدفوعة" && /رواتب|أجور|اجور/.test(String(v.category || "")) && v.date >= ym + "-01" && v.date <= today());
+    for (const v of L){ const a = invTotal(v); paid += a; if (cfBankPay(v.payMethod || v.pay)){ const k = Math.min(b, a); b -= k; c = Math.max(0, c - (a - k)); } else { const k = Math.min(c, a); c -= k; b = Math.max(0, b - (a - k)); } } }
+  return {c:r2(c), b:r2(b), paid:r2(paid), src:"staff"};
 }
 
 /* the forecast, day by day */
@@ -65,8 +84,13 @@ function cfRun(H){
   if (B.plat){ for (const x of B.plat) for (const y of x.L.days) if (y.left > 0.009){ const dd = y.due < start ? start : y.due; owed += y.left; if (dd <= end) D(dd).app += y.left; } }
   else { const ar = appReceivable(); if (ar.left > 0.009){ owed = ar.left; const dd = ar.next && ar.next >= start ? ar.next : start; if (dd <= end) D(dd).app += ar.left; } }
   /* purchases every day, salaries on the 1st, planned items on their day */
+  let firstPay = true; const sal = [];
   for (let d = start; d <= end; d = addDays(d, 1)){ const x = D(d); x.buyC = B.buyCash; x.buyB = B.buyBank;
-    if (d.slice(8) === "01"){ x.salC = B.salCash; x.salB = B.salBank; if (B.salCash + B.salBank > 0) x.notes.push("الرواتب"); } }
+    if (d.slice(8) === "01"){ const ym = addDays(d, -1).slice(0, 7), q = cfSalaryDue(B, ym, firstPay); firstPay = false; x.salC = q.c; x.salB = q.b; sal.push({d, ym, ...q});
+      if (q.c + q.b > 0) x.notes.push(q.paid > 0 ? "باقي الرواتب" : "الرواتب"); } }
+  /* a payroll already due (an earlier month, approved and not fully paid) goes out tomorrow */
+  if (typeof S.payroll !== "undefined") for (const P of S.payroll || []) if (prApproved(P) && P.id < addDays(start, -1).slice(0, 7) && !sal.some(z => z.ym === P.id)){
+    const q = cfSalaryDue(B, P.id, false); if (q.c + q.b > 0.009){ const x = D(start); x.salC += q.c; x.salB += q.b; x.notes.push(`رواتب ${ymLabel(P.id)} المتبقية`); sal.push({d:start, ym:P.id, ...q}); } }
   for (const p of cfPlan()) if (p.date >= start && p.date <= end){ const x = D(p.date), v = n(p.amount) * (p.dir === "in" ? -1 : 1);
     if (p.acc === "bank") x.planB += v; else x.planC += v; x.notes.push(p.desc || "بند مخطط"); }
   /* running balances */
@@ -74,7 +98,7 @@ function cfRun(H){
   for (const x of [...days.values()].sort((p, q) => p.d < q.d ? -1 : 1)){
     c = c + x.cash - x.buyC - x.salC - x.planC; b = b + x.card + x.app - x.buyB - x.salB - x.planB;
     out.push({...x, c:r2(c), b:r2(b), tot:r2(c + b)}); }
-  return {B, rows:out, c0:r2(c0), b0:r2(b0), r0, owed:r2(owed), lastSale};
+  return {B, rows:out, c0:r2(c0), b0:r2(b0), r0, owed:r2(owed), lastSale, sal};
 }
 
 function cfChart(F){
@@ -88,7 +112,7 @@ function cfChart(F){
     ${mn < 0 ? `<line x1="${P}" x2="${W - P}" y1="${Y(0)}" y2="${Y(0)}" stroke="#C62828" stroke-width="1"/>` : ""}
     <polyline points="${pts}" fill="none" stroke="#1F4E9E" stroke-width="2.4" stroke-linejoin="round"/>
     <circle cx="${X(lo)}" cy="${Y(v[lo])}" r="4.5" fill="${v[lo] < cfMin() ? "#C62828" : "#1F4E9E"}"/>
-    <text x="${X(lo)}" y="${Y(v[lo]) + 18}" font-size="12" font-weight="700" text-anchor="middle" fill="${v[lo] < cfMin() ? "#C62828" : "#1F4E9E"}">${fmt(v[lo])}</text>${ticks}</svg>`;
+    <text x="${Math.min(W - P - 40, Math.max(P + 40, X(lo)))}" y="${Y(v[lo]) > Hh / 2 ? Y(v[lo]) - 10 : Y(v[lo]) + 20}" font-size="12" font-weight="700" text-anchor="middle" fill="${v[lo] < cfMin() ? "#C62828" : "#1F4E9E"}" stroke="#fff" stroke-width="4" paint-order="stroke" data-noi18n>${fmt(v[lo])}</text>${ticks}</svg>`;
 }
 
 function renderCashFc(el){
@@ -129,7 +153,7 @@ function renderCashFc(el){
         <li>المبيعات: متوسط كل يوم من أيام الأسبوع في آخر 4 أسابيع (${B.nDays} يوماً مسجّلاً) — مثل يوم الخميس: كاش <b class="num">${fmt(B.byWd.get(4).cash)}</b>، شبكة <b class="num">${fmt(B.byWd.get(4).card)}</b>، تطبيقات <b class="num">${fmt(B.byWd.get(4).del)}</b>.</li>
         <li>مبيعات الشبكة تدخل البنك بعد ${Math.max(0, parseInt(S.settings.delayDays) || 0)} يوم؛ التطبيقات بعد خصم حصتها (<b class="num">${pct(B.fee)}</b> فعلياً) في موعد تحويل عقدها.</li>
         <li>المشتريات: متوسط يومي <b class="num">${fmt(B.buyCash)}</b> كاش و<b class="num">${fmt(B.buyBank)}</b> بنك من فواتير آخر 28 يوماً (بدون المسحوبات والرواتب والمعدات والإيجار والرسوم).</li>
-        <li>الرواتب: <b class="num">${fmt(B.salCash + B.salBank)}</b> لـ ${B.staffN} موظف، يوم 1 من كل شهر.</li>
+        <li>الرواتب (${B.staffN} موظف، <b class="num">${fmt(B.salCash + B.salBank)}</b> شهرياً) يوم 1 من كل شهر، بعد خصم ما دُفع منها:${F.sal.map(z => `<br>· ${ymLabel(z.ym)}: المتبقي <b class="num">${fmt(z.c + z.b)}</b>${z.paid > 0 ? ` (دُفع منها أو سُلّف <span class="num">${fmt(z.paid)}</span>)` : ""}${z.src === "payroll" ? " حسب مسير الرواتب" : " حسب رواتب الموظفين والسُلف المفتوحة"}`).join("")}</li>
         <li>نقطة البداية: الرصيد المتوقع اليوم في المطابقة اليومية؛ آخر مبيعات مسجّلة <span class="num">${dmy(F.lastSale)}</span>.</li></ul></div></div>`;
   el.querySelectorAll("[data-cfh]").forEach(b => b.onclick = () => { S.cfH = +b.dataset.cfh; renderCashFc(el); });
   if ($("#cf_min")) $("#cf_min").onclick = e => { e.preventDefault(); cfMinEdit(); };
