@@ -65,10 +65,10 @@ const NAV = [
   { g: "reports", ic: "trend", t: "التقارير", items: [["sales", "المبيعات"], ["hours", "المبيعات بالساعة"], ["pays", "المدفوعات"], ["items", "تحليل القائمة"], ["disc", "الخصومات والإلغاءات"], ["shifts", "الورديات"]] },
   { id: "stock", ic: "bag", t: "المخزون" },
   { id: "menu", ic: "food", t: "قائمة المنتجات" },
-  { g: "admin", ic: "gear", t: "إدارة", items: [["staff", "الكاشيرون والرموز"], ["store", "الإيصال والإعدادات"], ["verify", "التحقق من إيصال"], ["account", "حسابي وكلمة المرور"]] },
+  { g: "admin", ic: "gear", t: "إدارة", items: [["staff", "الكاشيرون والرموز"], ["store", "الإيصال والإعدادات"], ["loyalty", "برنامج الولاء"], ["verify", "التحقق من إيصال"], ["account", "حسابي وكلمة المرور"]] },
 ];
-const TITLES = { compare: "المقارنة", dash: "الملخص", orders: "الطلبات", customers: "العملاء", sales: "تقرير المبيعات", hours: "المبيعات بالساعة", pays: "تقرير المدفوعات", items: "تحليل القائمة", disc: "الخصومات والإلغاءات", shifts: "الورديات", stock: "المخزون — التغليف", menu: "قائمة المنتجات والأسعار", staff: "الكاشيرون والرموز", store: "الإيصال والإعدادات", verify: "التحقق من إيصال", account: "حسابي" };
-const PARENT = { sales: "التقارير", hours: "التقارير", pays: "التقارير", items: "التقارير", disc: "التقارير", shifts: "التقارير", staff: "إدارة", store: "إدارة", verify: "إدارة", account: "إدارة" };
+const TITLES = { compare: "المقارنة", dash: "الملخص", orders: "الطلبات", customers: "العملاء", sales: "تقرير المبيعات", hours: "المبيعات بالساعة", pays: "تقرير المدفوعات", items: "تحليل القائمة", disc: "الخصومات والإلغاءات", shifts: "الورديات", stock: "المخزون — التغليف", menu: "قائمة المنتجات والأسعار", staff: "الكاشيرون والرموز", store: "الإيصال والإعدادات", loyalty: "برنامج الولاء", verify: "التحقق من إيصال", account: "حسابي" };
+const PARENT = { sales: "التقارير", hours: "التقارير", pays: "التقارير", items: "التقارير", disc: "التقارير", shifts: "التقارير", staff: "إدارة", store: "إدارة", loyalty: "إدارة", verify: "إدارة", account: "إدارة" };
 
 export function mount(api, tab) {
   A = api; window.__cxUnmount = unmount;
@@ -1028,6 +1028,8 @@ PAGES.customers = async () => {
   $$("[data-ca]").forEach(b => b.onclick = () => { st.cAll = b.dataset.ca === "1"; st.pg = 0; save(); PAGES.customers(); });
   let L; try { L = await loadPhones(); bindFlt(PAGES.customers, L.map(o => o.cashierName)); } catch (e) { $("#cb").innerHTML = errBox(e); return; }
   if (st.page !== "customers") return;
+  const LY = A.loyCfg(), byPh = new Map(); if (LY.on) L.forEach(o => { const k = normPh(o.phone); if (k) (byPh.get(k) || byPh.set(k, []).get(k)).push(o); });
+  const loyOf = c => LY.on ? (c.loy ||= A.loyCalc(byPh.get(c.phone) || [], LY)) : null;
   const draw = () => {
     const src = applyF(L).filter(o => all || (o.day >= st.a && o.day <= st.b)), q = (st.cq || "").trim(), qd = normPh(q);
     const C = customers(src).filter(c => !q || c.names.some(n => n.includes(q)) || (qd.length >= 3 && c.phone.includes(qd.replace(/^0/, ""))));
@@ -1045,15 +1047,68 @@ PAGES.customers = async () => {
       { k: "last", t: "آخر طلب", f: c => `<span class="num">${A.bizDay(c.last)}</span> <small style="color:#A1A1AA">${ago(c.last)}</small>`, x: c => A.bizDay(c.last) },
       { k: "value", t: "القيمة الإجمالية", num: 1, f: c => `<b class="num">${nf(c.value)}</b>` },
       { k: "mainType", t: "نوع الطلب", sv: c => A.TYPES.find(t => t[0] === c.mainType)?.[1] || "", f: typesHtml, x: typesTxt },
-      { k: "noshow", t: "لم يحضر", num: 1, f: c => c.noshow ? `<span class="cx-tag bad num">${c.noshow}</span>` : `<span style="color:#A1A1AA">—</span>`, x: c => c.noshow }],
-      C, { sort: "last", pageSize: 50, onRow: custDrawer, title: "العملاء", empty: q ? "لا يوجد عميل مطابق" : "لا يوجد عملاء بعد. يُسجَّل العميل عند كتابة رقم جواله في الدفع أو في طلب الاتصال.",
+      { k: "noshow", t: "لم يحضر", num: 1, f: c => c.noshow ? `<span class="cx-tag bad num">${c.noshow}</span>` : `<span style="color:#A1A1AA">—</span>`, x: c => c.noshow },
+      ...(LY.on ? [{ k: "loy", t: "أختام الولاء", num: 1, sv: c => loyOf(c).bal, f: c => { const k = loyOf(c); return `<span class="num">${k.stamps}/${k.every}</span>${k.rewards ? ` <span class="cx-tag ok">مكافأة جاهزة${k.rewards > 1 ? ` ×${k.rewards}` : ""}</span>` : ""}`; }, x: c => { const k = loyOf(c); return `${k.stamps}/${k.every}${k.rewards ? ` + ${k.rewards} مكافأة` : ""}`; } }] : [])],
+      C, { sort: "last", pageSize: 50, onRow: c => custDrawer(c, loyOf(c)), title: "العملاء", empty: q ? "لا يوجد عميل مطابق" : "لا يوجد عملاء بعد. يُسجَّل العميل عند كتابة رقم جواله في الدفع أو في طلب الاتصال.",
         foot: { name: "المجموع", n: ni(ords), value: nf(val) } });
   };
   let tmo; $("#cq").oninput = e => { st.cq = e.target.value; st.pg = 0; clearTimeout(tmo); tmo = setTimeout(draw, 200); };
   draw();
 };
+/* ---------- برنامج الولاء: الإعداد والنتائج (المنطق نفسه في الكاشير: A.loyCalc) ---------- */
+PAGES.loyalty = async () => {
+  const c = A.loyCfg();
+  page(`<div class="cx-agrid"><form class="cx-card cx-af" id="lyf" autocomplete="off"><h3>إعداد البرنامج</h3>
+      <label class="cx-ck"><input type="checkbox" id="ly_on" ${c.on ? "checked" : ""}> تفعيل برنامج الولاء في الكاشير</label>
+      <label>عدد الطلبات للحصول على مكافأة<input class="cx-in" id="ly_ev" type="number" min="2" max="30" step="1" value="${c.every}"></label>
+      <label>نوع المكافأة<select class="cx-in" id="ly_k"><option value="amt" ${c.kind !== "pct" ? "selected" : ""}>خصم مبلغ ثابت (ر.س)</option><option value="pct" ${c.kind === "pct" ? "selected" : ""}>خصم نسبة من الطلب (%)</option></select></label>
+      <label><span id="ly_vl">قيمة المكافأة</span><input class="cx-in" id="ly_v" type="number" min="1" step="0.5" value="${c.value}"></label>
+      <label>أقل مبلغ للطلب ليُحسب ختماً (ر.س)<input class="cx-in" id="ly_m" type="number" min="0" step="1" value="${c.min}"></label>
+      <label class="cx-ck"><input type="checkbox" id="ly_d" ${c.perDay ? "checked" : ""}> ختم واحد فقط في اليوم لكل عميل (يمنع تقسيم الطلب لجمع الأختام)</label>
+      <label>احتساب الطلبات من تاريخ<input class="cx-in" id="ly_f" type="date" value="${esc(c.from || "")}"><small>الطلبات قبل هذا التاريخ لا تُحسب. اتركه فارغاً ليبدأ العملاء بأختام طلباتهم السابقة المسجّلة بالجوال.</small></label>
+      <div class="cx-lypv" id="ly_pv"></div>
+      <div class="cx-aact"><button class="cx-btn pri" type="submit" id="ly_s">حفظ</button></div></form>
+    <div class="cx-card cx-af"><h3>كيف يعمل</h3><ul class="cx-hint" style="padding-inline-start:18px;margin:0">
+      <li>يكتب الكاشير جوال العميل في شاشة الدفع، فتظهر أختامه فوراً.</li>
+      <li>كل طلب مدفوع برقم الجوال يضيف ختماً، ما عدا طلبات لوكيت وهنقرستيشن والطلبات الأقل من الحد الأدنى.</li>
+      <li>عند اكتمال الأختام يظهر للكاشير زر «استخدم المكافأة»، فيُطبَّق الخصم دون رمز المدير وتُخصم الأختام.</li>
+      <li>تُطبع بطاقة الأختام في إيصال العميل، وتظهر في صفحة العملاء.</li>
+      <li>الأختام تُحسب من طلبات العميل المحفوظة نفسها، فلا يمكن تعديلها يدوياً ولا تختلف بين الأجهزة.</li></ul></div></div>
+    <div id="lys">${loadingTable()}</div>`, { sub: "بطاقة أختام رقمية برقم جوال العميل: كل عدد من الطلبات يعطيه مكافأة" });
+  const pv = () => { const k = $("#ly_k").value, v = +$("#ly_v").value || 0, ev = +$("#ly_ev").value || 0, m = +$("#ly_m").value || 0;
+    $("#ly_vl").textContent = k === "pct" ? "نسبة الخصم (%)" : "مبلغ الخصم (ر.س)";
+    $("#ly_pv").innerHTML = `كل <b class="num">${ev}</b> طلبات${m ? ` (كل طلب <span class="num">${nf(m)}</span> ر.س أو أكثر${$("#ly_d").checked ? "، ختم واحد في اليوم" : ""})` : ""} = <b>${k === "pct" ? `خصم <span class="num">${v}</span>%` : `خصم <span class="num">${nf(v)}</span> ر.س`}</b> على الطلب التالي.`; };
+  ["ly_k", "ly_v", "ly_ev", "ly_m", "ly_d"].forEach(id => { $("#" + id).oninput = pv; $("#" + id).onchange = pv; }); pv();
+  $("#lyf").onsubmit = async e => { e.preventDefault();
+    const v = { on: $("#ly_on").checked, every: Math.round(+$("#ly_ev").value), kind: $("#ly_k").value === "pct" ? "pct" : "amt", value: +$("#ly_v").value, min: Math.max(0, +$("#ly_m").value || 0), perDay: $("#ly_d").checked, from: $("#ly_f").value || "" };
+    if (!(v.every >= 2 && v.every <= 30)) return A.toast("عدد الطلبات من 2 إلى 30", true);
+    if (!(v.value > 0) || (v.kind === "pct" && v.value > 100)) return A.toast(v.kind === "pct" ? "النسبة من 1 إلى 100" : "أدخل مبلغ المكافأة", true);
+    if (v.on && !c.on && !v.from && !confirm("بدون تاريخ بداية تُحسب طلبات العملاء السابقة المسجّلة بالجوال، فقد يحصل بعضهم على مكافأة مباشرة. متابعة؟")) return;
+    $("#ly_s").disabled = true;
+    try { await A.F.updateDoc(A.D("config", "main"), { loyalty: v, updatedAt: Date.now() }); A.S.config = { ...A.S.config, loyalty: v }; A.toast("تم الحفظ ✓"); PAGES.loyalty(); }
+    catch (err) { $("#ly_s").disabled = false; A.toast("تعذّر الحفظ: " + (err.code || err.message), true); } };
+  let L; try { L = await loadPhones(); } catch (e) { $("#lys").innerHTML = errBox(e); return; }
+  if (st.page !== "loyalty") return;
+  const C = customers(L).map(x => ({ ...x, loy: A.loyCalc(x.all, c) })), mem = C.filter(x => x.loy.earned || x.loy.used);
+  const ready = C.filter(x => x.loy.rewards), near = C.filter(x => !x.loy.rewards && x.loy.stamps >= x.loy.every - 2 && x.loy.stamps > 0);
+  const used = L.filter(o => o.discount && o.discount.by === "loyalty" && o.status !== "void" && !o.test && (!c.from || o.day >= c.from)), given = used.reduce((t, o) => t + (+o.discount.amount || 0), 0);
+  const list = [...ready, ...near.sort((a, b) => b.loy.stamps - a.loy.stamps)];
+  $("#lys").innerHTML = `${c.on ? "" : `<div class="cx-note warn" style="margin-bottom:14px">البرنامج غير مفعّل: لا تظهر الأختام في الكاشير. الأرقام أدناه لو كان مفعّلاً بهذا الإعداد.</div>`}
+    <div class="cx-stats"><div class="cx-st"><span>عملاء في البرنامج</span><b class="num">${ni(mem.length)}</b><small>جمعوا ختماً واحداً على الأقل</small></div>
+      <div class="cx-st"><span>مكافآت جاهزة الآن</span><b class="num">${ni(ready.reduce((t, x) => t + x.loy.rewards, 0))}</b><small>${ni(ready.length)} عميل</small></div>
+      <div class="cx-st"><span>مكافآت استُخدمت</span><b class="num">${ni(used.length)}</b><small>بقيمة <span class="num">${nf(given)}</span> ر.س</small></div>
+      <div class="cx-st"><span>قريبون من المكافأة</span><b class="num">${ni(near.length)}</b><small>باقي لهم طلب أو طلبان</small></div></div>
+    <div class="cx-tcard"><div class="cx-tbar"><h3>عملاء لهم مكافأة أو قريبون منها</h3><span style="color:#71717A;font-size:13px">راسلهم بواتساب لتشجيعهم على الزيارة</span></div><div id="lyt"></div></div>`;
+  table("#lyt", "loyalty", [
+    { k: "name", t: "العميل", f: x => x.name ? `<b>${esc(x.name)}</b>` : `<span style="color:#A1A1AA">بدون اسم</span>` },
+    { k: "phone", t: "الجوال", f: x => `<span class="num">${x.phone}</span>`, x: x => x.phone },
+    { k: "st", t: "الأختام", num: 1, sv: x => x.loy.bal, f: x => `<span class="num">${x.loy.stamps}/${x.loy.every}</span>${x.loy.rewards ? ` <span class="cx-tag ok">مكافأة جاهزة${x.loy.rewards > 1 ? ` ×${x.loy.rewards}` : ""}</span>` : ""}`, x: x => `${x.loy.stamps}/${x.loy.every}` },
+    { k: "last", t: "آخر طلب", f: x => `<span class="num">${A.bizDay(x.last)}</span> <small style="color:#A1A1AA">${ago(x.last)}</small>`, x: x => A.bizDay(x.last) },
+    { k: "wa", t: "", f: x => `<a class="cx-btn sm" href="https://wa.me/966${x.phone.slice(1)}?text=${encodeURIComponent(x.loy.rewards ? `مرحباً${x.name ? " " + x.name : ""}، لديك مكافأة في ${A.S.config?.store?.name || "مطعمنا"}: ${A.loyRewardTxt(c)} على طلبك القادم 🎁` : `مرحباً${x.name ? " " + x.name : ""}، باقي لك ${x.loy.every - x.loy.stamps} ${x.loy.every - x.loy.stamps === 1 ? "طلب" : "طلبات"} على مكافأتك في ${A.S.config?.store?.name || "مطعمنا"}: ${A.loyRewardTxt(c)} ⭐`)}" target="_blank" rel="noopener">واتساب</a>`, x: () => "" }],
+    list, { sort: "st", pageSize: 50, onRow: x => custDrawer(x, x.loy), title: "عملاء الولاء", empty: "لا يوجد عملاء لهم مكافأة أو قريبون منها بعد." });
+};
 function ago(ts) { const d = Math.floor((A.bizDay() > A.bizDay(ts) ? (new Date(A.bizDay()) - new Date(A.bizDay(ts))) / 864e5 : 0)); return d === 0 ? "اليوم" : d === 1 ? "أمس" : d < 30 ? `منذ ${d} يوم` : d < 365 ? `منذ ${Math.floor(d / 30)} شهر` : `منذ ${Math.floor(d / 365)} سنة`; }
-function custDrawer(c) {
+function custDrawer(c, k) {
   const items = {}; c.all.filter(isOk).forEach(o => o.lines.forEach(l => items[l.name] = (items[l.name] || 0) + l.qty));
   const top = Object.entries(items).sort((a, b) => b[1] - a[1]).slice(0, 5), wa = "966" + c.phone.slice(1);
   drawer(`<h2>${esc(c.name || "عميل بدون اسم")}</h2><span class="cx-tag num">${c.phone}</span>`,
@@ -1061,6 +1116,8 @@ function custDrawer(c) {
       <div><span>متوسط الطلب</span><b class="num">${nf(c.avg)}</b></div><div><span>لم يحضر</span><b class="num">${c.noshow}</b></div>
       <div><span>أول طلب</span><b class="num">${A.bizDay(c.first)}</b></div><div><span>آخر طلب</span><b><span class="num">${A.bizDay(c.last)}</span> <small style="color:#71717A;font-weight:500">${ago(c.last)}</small></b></div>
       ${c.names.length > 1 ? `<div style="grid-column:1/-1"><span>أسماء سُجّلت بهذا الرقم</span><b>${c.names.map(esc).join("، ")}</b></div>` : ""}</div></div>
+    ${k ? `<div class="cx-sec"><h4>برنامج الولاء</h4><div class="cx-kv"><div><span>الأختام الحالية</span><b><span class="num">${k.stamps}</span> من <span class="num">${k.every}</span></b></div>
+      <div><span>مكافآت جاهزة</span><b class="num">${k.rewards}</b></div><div><span>مكافآت استخدمها</span><b class="num">${k.used}</b></div><div><span>أختام جمعها</span><b class="num">${k.earned}</b></div></div></div>` : ""}
     <div class="cx-sec"><h4>أنواع طلباته</h4><div style="display:flex;gap:6px;flex-wrap:wrap">${typesHtml(c)}</div></div>
     ${top.length ? `<div class="cx-sec"><h4>أكثر ما يطلبه</h4><table class="cx-t sm"><tbody>${top.map(([n, q]) => `<tr><td>${esc(n)}</td><td class="n"><b class="num">${q}</b></td></tr>`).join("")}</tbody></table></div>` : ""}
     <div class="cx-sec"><h4>طلباته (<span class="num">${c.all.length}</span>)</h4><div id="cdo"></div></div>`,

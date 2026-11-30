@@ -142,7 +142,7 @@ function audPosAlerts(R){
         desc: `${base} · ${fmt(n(o.total))}`, msgs: [paid ? `أُلغي بعد الدفع ${AUD_VIA[v.via] || "بموافقة المدير"}` : "أُلغي قبل الدفع", v.reason ? `السبب: ${v.reason}` : ""].filter(Boolean)});
       continue;
     }
-    if (o.discount){ const d = audDisc(o);
+    if (o.discount && o.discount.by !== "loyalty"){ const d = audDisc(o);
       if (d.a > 0 && d.p >= C.disc - 1e-9) A.push({src:"pos", key:`pos|${o.id}|disc`, at: n(o.discount.at) || n(o.ts), sev: 2, who, act:"خصم", what:"الكاشير",
         desc: `${base} · خصم ${fmt(d.a)} من ${fmt(n(o.subtotal))}`, msgs: [`نسبة الخصم ${Math.round(d.p)}%`, o.discount.reason ? `السبب: ${o.discount.reason}` : "", AUD_VIA[o.discount.via] || ""].filter(Boolean)}); }
     const low = audLow(o);

@@ -379,3 +379,7 @@ a.cx-ni{text-decoration:none;box-sizing:border-box}
 .cq-mr.w .cq-mb i{opacity:1}.cq-mr.w b{font-weight:800;color:#18181B}
 .cq-m.hero .cq-mb{height:12px}.cq-m.hero .cq-mr b{font-size:19px}
 @media (max-width:600px){.cq-ms{grid-template-columns:1fr;gap:8px}.cq-m{padding:11px 12px;gap:7px}.cq-m.z{padding:9px 12px}.cq-m.hero .cq-mr b{font-size:18px}}
+
+/* برنامج الولاء */
+.cx-ck{display:flex!important;align-items:center;gap:8px;grid-template-columns:none;cursor:pointer}.cx-ck input{width:18px;height:18px;accent-color:var(--ink)}
+.cx-lypv{background:var(--page);border:1px solid var(--line);border-radius:10px;padding:10px 12px;font-size:14px;line-height:1.7}

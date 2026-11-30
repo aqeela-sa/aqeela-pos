@@ -493,3 +493,15 @@ body{background:var(--page)}
 .pv-tot{display:flex;justify-content:space-between;align-items:center;margin-top:12px;padding:12px 14px;border-radius:12px;background:#18181B;color:#fff;font-size:17px;font-weight:700}.pv-tot b{font-size:24px}
 .pv-q{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 10px}.pv-q button{border:1px solid var(--line);background:#fff;border-radius:999px;padding:6px 12px;font:inherit;font-size:14px;cursor:pointer}
 @media (max-width:520px){.pv-h,.pv-r{grid-template-columns:1fr 100px 40px}}
+
+/* ---------- برنامج الولاء ---------- */
+.loy{display:flex;align-items:center;gap:10px;margin-top:10px;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:#fff;font-size:14px;text-align:start;line-height:1.5}
+.loy>svg{width:20px;height:20px;flex:none;fill:#D9A21B}
+.loy>span{flex:1;display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px}.loy small{color:var(--mut);font-size:12.5px;flex-basis:100%}
+.loy.hint{color:var(--mut);font-size:13px}.loy.hint>svg{fill:var(--mut)}
+.loy.gift{border-color:#D9A21B;background:#FFF8E6}.loy.gift>svg{fill:#B7791F}
+.loy.ok{border-color:var(--ok);background:var(--okbg)}.loy.ok>svg{fill:var(--ok)}
+.loy.warn{border-color:var(--bad);color:var(--bad)}.loy.warn>svg{fill:var(--bad)}
+.loy .btn.sm{min-height:38px;white-space:nowrap}
+.loy-dots{display:inline-flex;gap:4px;align-items:center}.loy-dots i{width:11px;height:11px;border-radius:50%;border:2px solid #D9A21B;display:block}.loy-dots i.on{background:#D9A21B}
+.loy-done{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:6px;margin-top:12px;font-size:14px}.loy-done>svg{width:18px;height:18px;fill:#D9A21B}
