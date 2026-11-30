@@ -4207,5 +4207,10 @@ window.ACC_EN = {
 "لكل كجم": "per kg",
 "المسير بانتظار اعتماد الشريك": "Payroll awaiting partner approval",
 "مسير الرواتب بانتظار اعتماد الشريك": "Payroll awaiting partner approval",
-"(بانتظار اعتماد الشريك)": "(awaiting partner approval)"
+"(بانتظار اعتماد الشريك)": "(awaiting partner approval)",
+"بدون إنترنت — تعرض آخر بيانات محفوظة في الجهاز": "Offline — showing the last data saved on this device",
+"عاد الاتصال… جاري التحديث": "Back online… updating",
+"لا يوجد اتصال بالإنترنت — لم يُحفظ شيء. أعد المحاولة عند عودة الاتصال.": "No internet connection — nothing was saved. Try again once you're back online.",
+"الاتصال بطيء… جاري الحفظ، لا تغلق الصفحة": "Slow connection… saving, don't close the page",
+"لا يوجد اتصال بالإنترنت للتحقق من صلاحيتك — سيُعاد الفتح تلقائياً عند عودة الاتصال": "No internet connection to verify your access — AQ ACC will reopen automatically once you're back online"
 };

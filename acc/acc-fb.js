@@ -10,7 +10,27 @@ const P = "acc_";
 /* a separate app name: its own login and its own local storage, apart from the cashier on the same site */
 const app = F.initializeApp(firebaseConfig, "acc");
 const auth = F.getAuth(app);
-const fs = F.initializeFirestore(app, { ignoreUndefinedProperties: true });
+/* the data kept on the device too (IndexedDB): the program opens with the last figures at once, reads them without internet,
+   and later loads fetch only what changed. One tab holds it (a lock); a second tab of AQ ACC works from memory as before.
+   Signing out wipes it, so the next person on the same device starts empty. */
+const WIPE = "acc-fs-wipe";
+async function wipeLocal(){
+  try { if (localStorage.getItem(WIPE) !== "1") return; localStorage.removeItem(WIPE);
+    const L = indexedDB.databases ? await indexedDB.databases() : [{ name: "firestore/acc/" + firebaseConfig.projectId + "/main" }];
+    await Promise.all(L.filter(d => d.name && d.name.startsWith("firestore/acc/")).map(d => new Promise(r => { const q = indexedDB.deleteDatabase(d.name); q.onsuccess = q.onerror = q.onblocked = () => r(); }))); } catch(e){}
+}
+const ownLock = () => new Promise(res => {
+  try { if (!navigator.locks) return res(false); setTimeout(() => res(false), 1500);
+    navigator.locks.request("aq-acc-fs", { ifAvailable: true }, l => { res(!!l); return l ? new Promise(() => {}) : null; }).catch(() => res(false)); }
+  catch(e){ res(false); }
+});
+await wipeLocal();
+let fs, onDevice = false;
+if (await ownLock()) {
+  try { fs = F.initializeFirestore(app, { ignoreUndefinedProperties: true, localCache: F.persistentLocalCache({ tabManager: F.persistentSingleTabManager() }) }); onDevice = true; }
+  catch(e){ fs = null; }
+}
+if (!fs) fs = F.initializeFirestore(app, { ignoreUndefinedProperties: true });
 F.setPersistence(auth, F.indexedDBLocalPersistence).catch(() => {});
 
 const roleOf = u => !u ? null : u.email === ADMIN_EMAIL ? "admin" : STAFF_EMAILS.includes(u.email) ? "staff" : member ? "member" : "other";
@@ -18,8 +38,9 @@ const roleOf = u => !u ? null : u.email === ADMIN_EMAIL ? "admin" : STAFF_EMAILS
 let member = null;
 async function memberOf(u){
   try { const s = await F.getDoc(F.doc(fs, P + "settings", "main")); const T = s.exists() ? (s.data().team || {}) : {}, m = T[(u.email || "").toLowerCase().replace(/\./g, ",")];
-    return m && m.role && !m.off ? { ...m, email: (u.email || "").toLowerCase() } : null; } catch(e){ return null; }
+    return m && m.role && !m.off ? { ...m, email: (u.email || "").toLowerCase() } : null; } catch(e){ return navigator.onLine === false || (e && e.code === "unavailable") ? undefined : null; }
 }
+const within = (p, ms) => Promise.race([p, new Promise(r => setTimeout(() => r(null), ms))]);
 /* login accounts for the team, through Firebase Authentication's public interface (the owner stays signed in) */
 const idt = async (op, body) => {
   try { const r = await fetch(`https://identitytoolkit.googleapis.com/v1/accounts:${op}?key=${encodeURIComponent(firebaseConfig.apiKey)}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
@@ -93,7 +114,8 @@ const userApi = {
   canEdit: async () => roleOf(current) === "admin",
   email: () => current ? current.email : "",
   role: () => roleOf(current),
-  signOut: () => F.signOut(auth).then(() => location.reload()),
+  signOut: () => { try { localStorage.setItem(WIPE, "1"); } catch(e){} return F.signOut(auth).then(() => location.reload()); },
+  onDevice: () => onDevice,
   meta: () => current ? { uid: current.uid, created: current.metadata && current.metadata.creationTime, lastSignIn: current.metadata && current.metadata.lastSignInTime } : {},
   profile: () => profile,
   device: () => deviceId(),
@@ -282,12 +304,15 @@ F.onAuthStateChanged(auth, async u => {
   if (!u){ loginScreen(); return; }
   member = null;
   if (roleOf(u) === "other") member = await memberOf(u);
+  if (member === undefined){ member = null; loginScreen("لا يوجد اتصال بالإنترنت للتحقق من صلاحيتك — سيُعاد الفتح تلقائياً عند عودة الاتصال");
+    const g = document.getElementById("acc_go"); if (g) g.disabled = true;
+    addEventListener("online", () => location.reload(), { once: true }); return; }
   if (roleOf(u) === "other"){ await F.signOut(auth); loginScreen("هذا الحساب غير مصرّح له ببرنامج المحاسبة. اطلب من المالك إضافتك إلى الفريق."); return; }
   const el = document.getElementById("acc_login"); if (el) el.hidden = true;
   /* keep a readable name for this account, shown next to every entry it makes */
   try {
     /* a name the account chose for itself (حسابي) stays; a team member's name is the one the owner gave in الفريق */
-    let prev = {}; try { const s = await F.getDoc(F.doc(fs, P + "users", u.uid)); prev = s.exists() ? s.data() || {} : {}; } catch(e){}
+    let prev = {}; try { const s = await within(F.getDoc(F.doc(fs, P + "users", u.uid)), 2500); prev = s && s.exists() ? s.data() || {} : {}; } catch(e){}
     const name = member ? member.name || u.email : prev.nameSet && prev.name ? prev.name : roleOf(u) === "admin" ? "عاطف" : "عقيلة";
     names[u.uid] = name; profile = { ...profile, ...prev, name };
     /* this device in the account's list (حسابي ← الأجهزة): one entry per browser, its kind and when it was last used */
@@ -295,7 +320,7 @@ F.onAuthStateChanged(auth, async u => {
     dv[id] = { label: deviceLabel(), first: (dv[id] && dv[id].first) || now, last: now };
     const keep = Object.entries(dv).sort((a, b) => (b[1].last || "").localeCompare(a[1].last || "")).slice(0, 12);
     profile.devices = Object.fromEntries(keep);
-    await F.setDoc(F.doc(fs, P + "users", u.uid), { name, email: u.email, role: member ? "member:" + member.role : roleOf(u), lastSeen: now, devices: profile.devices }, { merge: true });
+    F.setDoc(F.doc(fs, P + "users", u.uid), { name, email: u.email, role: member ? "member:" + member.role : roleOf(u), lastSeen: now, devices: profile.devices }, { merge: true }).catch(() => {});
   } catch(e){}
   if (!started){ started = true; (window.__accStart || (() => {}))(); }
 });

@@ -80,6 +80,9 @@ export function mount(api, tab) {
   const h = location.hash.match(/^#\/admin\/(\w+)/);
   st.page = tab || (h && TITLES[h[1]] ? h[1] : st.page);
   root = document.getElementById("app");
+  /* AQ ACC is one tap away from here: save its files on this device in the background, so it opens at once (acc/sw.js) */
+  if (!window.__accWarm && "serviceWorker" in navigator) { window.__accWarm = 1;
+    (window.requestIdleCallback || (f => setTimeout(f, 4000)))(() => { try { navigator.serviceWorker.register("acc/sw.js", { scope: "acc/" }).catch(() => {}); } catch {} }, { timeout: 10000 }); }
   root.innerHTML = `<div class="cx" id="cx">
     <aside class="cx-side"><div class="cx-logo"><img src="icons/logo.png" alt=""><b dir="ltr">Cashier AQ</b></div><nav class="cx-nav" id="cxnav"></nav>
       <div class="cx-foot"><a class="cx-ni" href="acc/" target="_blank" rel="noopener" title="برنامج المحاسبة (نافذة جديدة)">${ic("chart")}<span>برنامج المحاسبة ↗</span></a><button class="cx-ni" data-act="pos">${ic("store")}<span>شاشة البيع</span></button></div></aside>
