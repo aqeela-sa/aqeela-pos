@@ -4373,6 +4373,7 @@ function cfoFacts(){
   { // month-end accruals not yet posted for the current month: salaries (until the payroll is approved) and the monthly schedules
     const ym = ymOf(d.getFullYear(), d.getMonth()+1), p = prDoc(ym), me = lastDayOf(d.getFullYear(), d.getMonth()+1), frac = Math.min(1, d.getDate() / pd(me).getDate());
     const sal = prApproved(p) ? 0 : F.payroll.monthlySalaries, sch = t < me ? accCfg().schedules.filter(x => x.start <= me && (!x.end || x.end >= m0)) : [];
+    const faM = t < me && typeof faMonthDep === "function" ? faMonthDep(ym) : 0; if (faM) sch.push({name:"إهلاك الأصول الثابتة", monthly:faM});
     const schM = sumBy(sch, x => n(x.monthly));
     F.salaryAdj = r2((sal + schM) * frac);
     if (F.salaryAdj) F.monthToDate.note = `مصروفات الشهر التي تُسجَّل في المحاسبة آخر الشهر لم تُسجَّل بعد: ${[sal ? `الرواتب ${fmt(sal)} (عند اعتماد المسير)` : "", ...sch.map(x => `${x.name.split(" (")[0]} ${fmt(n(x.monthly))}`)].filter(Boolean).join("، ")}. نصيب الأيام المنقضية منها ${fmt(F.salaryAdj)}، فصافي الربح الحقيقي حتى اليوم أقل بهذا المبلغ.`;
@@ -4454,7 +4455,7 @@ function cfoHealth(A){
 
 /* ---------- AI: executive report ---------- */
 /* monthly depreciation from the accounting schedules that are running today */
-const depMonthly = () => { const t = today(); return r2(sumBy(accCfg().schedules.filter(x => x.start && x.start <= t && (!x.end || x.end >= t.slice(0, 7) + "-01") && /إهلاك|اهلاك/.test(accName(x.expense) + " " + (x.name || ""))), x => n(x.monthly))); };
+const depMonthly = () => { const t = today(); return r2(sumBy(accCfg().schedules.filter(x => x.start && x.start <= t && (!x.end || x.end >= t.slice(0, 7) + "-01") && /إهلاك|اهلاك/.test(accName(x.expense) + " " + (x.name || ""))), x => n(x.monthly)) + (typeof faMonthDep === "function" ? faMonthDep(t.slice(0, 7)) : 0)); };
 const cfoRole = () => `أنت المدير المالي (CFO) والمستشار المالي لمنشأة «${brandAr()}». تعمل داخل برنامجها المحاسبي وتقرأ بياناته الفعلية.
 قواعدك:
 - اعتمد فقط على الأرقام في البيانات المرفقة. لا تخترع أرقاماً. إذا كانت البيانات غير كافية فقل ذلك صراحة وحدّد ما ينقص.
@@ -7034,7 +7035,7 @@ if (window.__accHost) window.__accStart = connect; else connect();
 <script src="purchase.js?v=6"></script>
 <script src="cashfc.js?v=8"></script>
 <script src="audit.js?v=2"></script>
-<script src="assets.js?v=1"></script>
+<script src="assets.js?v=2"></script>
 <script src="team.js?v=3"></script>
 <script src="hr.js?v=2"></script>
 <script src="hr2.js?v=2"></script>

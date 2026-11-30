@@ -54,6 +54,8 @@ function faState(x, d){
   return {C, A, nbv: gone ? 0 : r2(C.cost - A), gone, full: !gone && A >= C.base - 0.005};
 }
 
+/* the register's depreciation of one month (YYYY-MM), for the CFO figures and the month-end note */
+const faMonthDep = ym => r2(sumBy(faList(), x => sumBy(faCalc(x).M.filter(m => m.ym === ym), m => m.amt)));
 /* the part of an invoice (or its custody spend «inv_<id>») that went into an asset: not an expense in the dashboards */
 function faCapOf(x){
   if (!x || !(S.assets || []).length) return 0;
