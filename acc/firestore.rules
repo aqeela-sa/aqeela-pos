@@ -84,7 +84,17 @@ service cloud.firestore {
     match /acc_stockCounts/{id} { allow read: if anyone(); allow create, update: if isAdmin() || granted('stock'); allow delete: if isAdmin(); }
     match /acc_staff/{id}       { allow read, create, update: if isAdmin() || granted('payroll'); allow delete: if isAdmin(); }
     match /acc_advances/{id}    { allow read, create, update: if isAdmin() || granted('payroll'); allow delete: if isAdmin(); }
-    match /acc_payroll/{id}     { allow read, create, update: if isAdmin() || granted('payroll'); allow delete: if isAdmin(); }
+    // the payroll: the general manager (owner) approves it, then a partner (constitution, article 4). An employee granted the
+    // page keeps drafts and records payments but never approves; a partner may only turn «بانتظار الشريك» into «معتمد»
+    match /acc_payroll/{id} {
+      allow read: if isAdmin() || granted('payroll');
+      allow create: if isAdmin() || (granted('payroll') && request.resource.data.get('status', '') == 'مسودة');
+      allow update: if isAdmin()
+        || (granted('payroll') && same('status') && same('approvedBy') && same('partnerOk'))
+        || (isPartner() && resource.data.get('status', '') == 'بانتظار الشريك' && request.resource.data.get('status', '') == 'معتمد'
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'partnerOk', 'partnerAt', 'by', 'updatedAt', 'history']));
+      allow delete: if isAdmin();
+    }
     // human resources: attendance, the weekly rota, leaves, and discipline / rewards / reviews — with the page «الموارد البشرية»
     match /acc_attendance/{id}  { allow read, create, update: if isAdmin() || granted('payroll'); allow delete: if isAdmin(); }
     match /acc_rota/{id}        { allow read, create, update: if isAdmin() || granted('payroll'); allow delete: if isAdmin(); }

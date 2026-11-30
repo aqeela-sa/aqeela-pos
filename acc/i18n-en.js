@@ -4184,5 +4184,16 @@ window.ACC_EN = {
 "صُرف": "paid out",
 "من الدرج": "from the drawer",
 "السقف اليومي": "Daily cap",
-"والزيادة": "over by"
+"والزيادة": "over by",
+"اعتماد المدير العام": "General manager approval",
+"اعتماد الشريك": "Partner approval",
+"سحب الاعتماد للتعديل": "Withdraw approval to edit",
+"بانتظار اعتماد الشريك": "Awaiting partner approval",
+"اعتمده المدير العام، وينتظر اعتماد الشريك": "Approved by the general manager; awaiting the partner's approval",
+"تم اعتماد الشريك، والمسير معتمد": "Partner approved; the payroll is approved",
+"سُحب الاعتماد، وأصبح المسير مسودة": "Approval withdrawn; the payroll is a draft again",
+"يعتمده المدير العام ثم شريك (دستور الحوكمة).": "Approved by the general manager, then a partner (governance constitution).",
+"اعتمده المدير العام": "Approved by the general manager",
+"، وينتظر اعتماد شريك (دستور الحوكمة، المادة 4). يعتمده الشريك من حسابه في هذه الصفحة، وبعدها يُسجَّل المصروف ويمكن صرف الرواتب.": "; awaiting a partner's approval (governance constitution, article 4). The partner approves from their account on this page; then the expense is booked and salaries can be paid.",
+"ثم اضغط «اعتماد المدير العام».": "then press “General manager approval”."
 };
