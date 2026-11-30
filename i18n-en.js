@@ -1329,5 +1329,8 @@ window.AQ_EN = {
 "ما زاد عنه يُصرف من الخزنة لا من الدرج.": "Anything above it is paid from the safe, not the drawer.",
 "حسب دستور الحوكمة. الوجبة المجانية (ضيافة أو وجبة موظف) لها خيار مستقل، ومكافأة الولاء لا تخضع له.": "Per the governance constitution. A free meal (hospitality or staff) has its own option, and the loyalty reward isn't subject to it.",
 "اكتب لمن الوجبة المجانية (ضيافة أو اسم الموظف)": "Write who the free meal is for (hospitality or the staff member's name)",
-"وجبة مجانية": "Free meal"
+"وجبة مجانية": "Free meal",
+"=كل": "Every",
+"ختم واحد في اليوم": "one stamp a day",
+"=العميل": "Customer"
 };

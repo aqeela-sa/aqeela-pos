@@ -4200,5 +4200,12 @@ window.ACC_EN = {
 "يحتاج موافقة الشريكين": "needs both partners' approval",
 "أدخله غير المدير العام: يحتاج اعتماده": "entered by someone other than the general manager: needs their approval",
 "مصروفات أخرى تحتاج اعتماد المدير العام فوق (ر.س)": "Other expenses needing the general manager's approval above (SAR)",
-"مصروفات أخرى تحتاج موافقة الشريكين فوق (ر.س)": "Other expenses needing both partners' approval above (SAR)"
+"مصروفات أخرى تحتاج موافقة الشريكين فوق (ر.س)": "Other expenses needing both partners' approval above (SAR)",
+"متكرر": "Recurring",
+"من الفواتير": "from invoices",
+"ما دخل بالفواتير": "what came in on invoices",
+"لكل كجم": "per kg",
+"المسير بانتظار اعتماد الشريك": "Payroll awaiting partner approval",
+"مسير الرواتب بانتظار اعتماد الشريك": "Payroll awaiting partner approval",
+"(بانتظار اعتماد الشريك)": "(awaiting partner approval)"
 };
