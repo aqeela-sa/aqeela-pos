@@ -12,7 +12,7 @@
    An alert the owner has looked at can be marked «تمت المراجعة»: kept in the settings (audOk, newest last, capped) and hidden
    unless asked for. The limits live in settings.audCfg and are editable from the page. */
 
-const AUD_DEF = {late:3, big:5000, disc:30, drawer:5, buy:1000, drawerDay:300};
+const AUD_DEF = {late:3, big:5000, disc:30, drawer:5, buy:1000, drawerDay:300, other1:200, other2:3000};
 const audCfg = () => ({...AUD_DEF, ...(S.settings.audCfg || {})});
 const AUD_TABS = [["alerts","تنبيهات الرقابة"],["log","سجل النشاط"],["pos","رقابة الكاشير"],["arch","الأرشيف"]];
 const AUD_SEV = {3:["مهم","bad"], 2:["للمراجعة","warn"], 1:["معلومة","info"]};
@@ -106,6 +106,12 @@ function audAccAlerts(R){
       /* the constitution's purchase limit: raw materials and packaging above it go through an approved purchase request */
       if (coll === "invoices" && C.buy > 0 && amt > C.buy && after && !after.po && isProd(after))
         up(2, `مشتريات فوق حد الاعتماد (${fmt(C.buy)}) بدون طلب شراء معتمد`);
+      /* other expenses (maintenance, marketing, fees…): above other1 the general manager approves, above other2 both partners.
+         An invoice paid from custody is checked once, on the invoice, not again on its custody spend «inv_…» */
+      const other = after && !isProd(after) && !isNonExpCat(after.category) && catAccount(after.category) !== "5405"
+        && (coll === "invoices" || (coll === "custody" && after.type === "صرف من العهدة" && !String(x.id).startsWith("inv_")));
+      if (other && C.other2 > 0 && amt > C.other2) up(2, `مصروف فوق ${fmt(C.other2)}: يحتاج موافقة الشريكين`);
+      else if (other && C.other1 > 0 && amt > C.other1 && owner && h.by && h.by !== owner) up(2, `مصروف فوق ${fmt(C.other1)} أدخله غير المدير العام: يحتاج اعتماده`);
     } else if (h.action === "edit"){
       D = audDiff(before, after);
       const mon = D.filter(d => d.money), dt = D.find(d => d.k === "date");
@@ -184,12 +190,14 @@ function audCfgEdit(){
       <div class="f"><label for="au_disc">خصم الكاشير الذي يُنبَّه عليه (%)</label><input id="au_disc" type="number" min="1" max="100" step="1" value="${C.disc}"></div>
       <div class="f"><label for="au_dr">فرق الدرج أو الشبكة الذي يُنبَّه عليه (ر.س)</label><input id="au_dr" type="number" min="0" step="1" value="${C.drawer}"></div>
       <div class="f"><label for="au_buy">حد الشراء دون طلب شراء معتمد (ر.س)</label><input id="au_buy" type="number" min="0" step="100" value="${C.buy}"></div>
-      <div class="f"><label for="au_dd">سقف الصرف اليومي من الدرج (ر.س)</label><input id="au_dd" type="number" min="0" step="10" value="${C.drawerDay}"></div></div>
+      <div class="f"><label for="au_dd">سقف الصرف اليومي من الدرج (ر.س)</label><input id="au_dd" type="number" min="0" step="10" value="${C.drawerDay}"></div>
+      <div class="f"><label for="au_o1">مصروفات أخرى تحتاج اعتماد المدير العام فوق (ر.س)</label><input id="au_o1" type="number" min="0" step="50" value="${C.other1}"></div>
+      <div class="f"><label for="au_o2">مصروفات أخرى تحتاج موافقة الشريكين فوق (ر.س)</label><input id="au_o2" type="number" min="0" step="100" value="${C.other2}"></div></div>
     <p class="small muted" style="margin:0">أي سجل يُضاف أو يُعدَّل بعد تاريخه بأكثر من الأيام المسموحة يظهر في التنبيهات، وكذلك تعديل المبالغ والتواريخ والحذف دائماً.</p>
     <div class="actions"><button class="btn" type="submit">حفظ</button><button class="btn ghost" type="button" id="au_x">إغلاق</button></div></form>`;
   $("#modal").classList.add("open"); $("#au_x").onclick = closeModal;
   $("#faud").onsubmit = async e => { e.preventDefault();
-    const v = {late: Math.max(0, Math.round(n($("#au_late").value))), big: Math.max(0, n($("#au_big").value)), disc: Math.min(100, Math.max(1, n($("#au_disc").value))), drawer: Math.max(0, n($("#au_dr").value)), buy: Math.max(0, n($("#au_buy").value)), drawerDay: Math.max(0, n($("#au_dd").value))};
+    const v = {late: Math.max(0, Math.round(n($("#au_late").value))), big: Math.max(0, n($("#au_big").value)), disc: Math.min(100, Math.max(1, n($("#au_disc").value))), drawer: Math.max(0, n($("#au_dr").value)), buy: Math.max(0, n($("#au_buy").value)), drawerDay: Math.max(0, n($("#au_dd").value)), other1: Math.max(0, n($("#au_o1").value)), other2: Math.max(0, n($("#au_o2").value))};
     if (await cfSaveSettings({audCfg: v}, "تم الحفظ")){ closeModal(); renderHistoryList(); } };
 }
 

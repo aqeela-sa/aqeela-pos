@@ -4195,5 +4195,10 @@ window.ACC_EN = {
 "يعتمده المدير العام ثم شريك (دستور الحوكمة).": "Approved by the general manager, then a partner (governance constitution).",
 "اعتمده المدير العام": "Approved by the general manager",
 "، وينتظر اعتماد شريك (دستور الحوكمة، المادة 4). يعتمده الشريك من حسابه في هذه الصفحة، وبعدها يُسجَّل المصروف ويمكن صرف الرواتب.": "; awaiting a partner's approval (governance constitution, article 4). The partner approves from their account on this page; then the expense is booked and salaries can be paid.",
-"ثم اضغط «اعتماد المدير العام».": "then press “General manager approval”."
+"ثم اضغط «اعتماد المدير العام».": "then press “General manager approval”.",
+"مصروف فوق": "Expense above",
+"يحتاج موافقة الشريكين": "needs both partners' approval",
+"أدخله غير المدير العام: يحتاج اعتماده": "entered by someone other than the general manager: needs their approval",
+"مصروفات أخرى تحتاج اعتماد المدير العام فوق (ر.س)": "Other expenses needing the general manager's approval above (SAR)",
+"مصروفات أخرى تحتاج موافقة الشريكين فوق (ر.س)": "Other expenses needing both partners' approval above (SAR)"
 };
