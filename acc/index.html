@@ -6348,9 +6348,20 @@ function bankStmt(){
     const last = o.tx[o.tx.length - 1], G = new Map();
     o.tx.forEach(t => { const g = t.imported || ""; if (!G.has(g) || n(t.ord) < n(G.get(g).ord)) G.set(g, t); });
     const sum = r2(sumBy(o.tx, t => n(t.cr)) - sumBy(o.tx, t => n(t.dr)));
-    const ok = [...G.values()].map(t => r2(n(t.bal) - n(t.cr) + n(t.dr) + sum)).find(v => o.tx.some(t => Math.abs(n(t.bal) - v) < 0.005));
-    o.bal = ok != null ? ok : n(last.bal);
+    /* each download's first row of the day first; then any row of the day, since a later download that only added the day's
+       late movements (e.g. a mada settlement posted at night) starts with one of those, not with the day's first row */
+    const shown = v => o.tx.some(t => Math.abs(n(t.bal) - v) < 0.005), eod = t => r2(n(t.bal) - n(t.cr) + n(t.dr) + sum);
+    /* two downloads that start the day from the same opening and reach the same end confirm it, even when the bank re-ordered
+       the day between them and no single row shows that end */
+    const ends = [...G.values()].map(eod), agree = ends.find((v, i) => ends.some((w, j) => j !== i && Math.abs(v - w) < 0.005));
+    const ok = ends.find(shown) ?? o.tx.map(eod).find(shown) ?? agree;
+    o.sum = sum; o.sure = ok != null; o.bal = ok != null ? ok : n(last.bal);
   });
+  /* the bank's own chain: a day ends exactly where the next statement day begins. When the next day's end is confirmed and
+     its opening (end − its movements) differs, this day's saved rows were partial: the opening of the next day wins. */
+  { const D = [...by.keys()].sort();
+    for (let i = D.length - 2; i >= 0; i--){ const o = by.get(D[i]), x = by.get(D[i + 1]); if (!x.sure) continue;
+      const open = r2(x.bal - x.sum); if (Math.abs(open - o.bal) > 0.005){ o.late = r2(open - o.bal); o.bal = open; o.sure = true; } } }
   /* days inside the statement with no movement keep the previous balance */
   let prev = null; for (let d = lo; d <= hi; d = addDays(d, 1)){ if (by.has(d)) prev = by.get(d).bal; else by.set(d, {gross:0, fee:0, posFee:0, net:0, atm:0, out:0, in:0, bal:prev, tx:[]}); }
   const st = S.settings, delay = Math.max(0, parseInt(st.delayDays) || 0);
