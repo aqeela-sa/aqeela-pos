@@ -4,7 +4,7 @@
 import * as F from "./fb.js";
 import { firebaseConfig } from "./firebase-config.js";
 
-const VERSION = "2.18.4";
+const VERSION = "2.18.5";
 /* the screen language (per device): Arabic or English; the receipt and kitchen ticket stay Arabic */
 const isEn = () => !!(window.aqLang && window.aqLang() === "en");
 const langLink = id => `<button type="button" class="link" id="${id}" data-noi18n style="color:var(--mut);font-size:14px">${isEn() ? "العربية" : "English"}</button>`;
@@ -751,6 +751,53 @@ function loyBind(method) {
   inp.addEventListener("input", () => { clearTimeout(tmr); tmr = setTimeout(show, 350); });
   show();
 }
+/* ---------- سجل العميل: من هو العميل الذي كُتب جواله ----------
+   يُجلب بنفس استعلام الولاء (طلبات هذا الرقم)، فيظهر فوراً عند كتابة الرقم: عميل جديد أو دائم، عدد طلباته وإجماليها ومتوسطها،
+   أول وآخر طلب، ما يطلبه غالباً، وآخر طلباته. وطلبات الاتصال أو التوصيل التي لم يستلمها تظهر تنبيهاً واضحاً. */
+const agoTxt = ts => { const d = Math.floor((Date.now() - ts) / 864e5), en = isEn(), m = Math.round(d / 30), y = Math.round(d / 365);
+  if (en) return `<span data-noi18n>${d <= 0 ? "today" : d === 1 ? "yesterday" : d < 30 ? `${d} days ago` : d < 365 ? `${m} month${m > 1 ? "s" : ""} ago` : `${y} year${y > 1 ? "s" : ""} ago`}</span>`;
+  return d <= 0 ? "اليوم" : d === 1 ? "أمس" : d < 30 ? `قبل ${d} ${d <= 10 ? "أيام" : "يوماً"}` : d < 365 ? `قبل ${m} ${m === 1 ? "شهر" : m <= 10 ? "أشهر" : "شهراً"}` : `قبل ${y} ${y === 1 ? "سنة" : "سنوات"}`; };
+function custSum(L) {
+  const test = !!S.device.test, mine = (L || []).filter(o => o && !!o.test === test);
+  const paid = mine.filter(o => o.status !== "void" && o.status !== "open").sort((a, b) => (b.ts || 0) - (a.ts || 0));
+  const noshow = mine.filter(o => o.status === "void" && o.void && o.void.kind === "noshow").sort((a, b) => (b.ts || 0) - (a.ts || 0));
+  const total = r2(paid.reduce((t, o) => t + (+o.total || 0), 0)), fav = new Map();
+  paid.forEach(o => (o.lines || []).forEach(l => { const k = l.name + (l.mods && l.mods.length ? " + " + l.mods.map(m => m.name).join(" + ") : ""); fav.set(k, (fav.get(k) || 0) + (+l.qty || 0)); }));
+  const name = (mine.slice().sort((a, b) => (b.ts || 0) - (a.ts || 0)).find(o => o.name) || {}).name || "";
+  return { paid, noshow, total, n: paid.length, avg: paid.length ? r2(total / paid.length) : 0, first: paid.at(-1), last: paid[0], name,
+    fav: [...fav].sort((a, b) => b[1] - a[1]).slice(0, 3) };
+}
+function custHtml(r) {
+  const k = custSum(r.L), ns = k.noshow.length;
+  const warn = ns ? `<div class="cus warn">${ic("close")}<span><b>تنبيه:</b> ${ns === 1 ? "طلب لم يستلمه العميل —" : `<span class="num">${ns}</span> طلبات لم يستلمها العميل — آخرها`} <span class="num">${dmy(k.noshow[0].day || "")}</span>${k.noshow[0].void?.reason ? ` (${esc(k.noshow[0].void.reason)})` : ""}</span></div>` : "";
+  if (!k.n) return (ns ? warn : `<div class="cus new">${ic("person")}<span><b>عميل جديد</b> — أول طلب له${r.cache ? " <small>(بدون إنترنت: قد لا يكون السجل كاملاً)</small>" : ""}</span></div>`);
+  const lines = o => (o.lines || []).slice(0, 3).map(l => `<span class="num">${l.qty}</span>× ${esc(l.name)}${l.mods && l.mods.length ? " + " + l.mods.map(m => esc(m.name)).join(" + ") : ""}`).join("، ") + ((o.lines || []).length > 3 ? "…" : "");
+  return warn + `<details class="cus"><summary>${ic("person")}<span><b>${k.n >= 5 ? "عميل دائم" : "عميل"}${k.name ? ` · ${esc(k.name)}` : ""}</b> · <span class="num">${k.n}</span> ${k.n === 1 ? "طلب" : "طلبات"} · آخر طلب ${agoTxt(k.last.ts || 0)} · إجمالي المشتريات <span class="num">${m2(k.total)}</span> ر.س</span><em>السجل</em></summary>
+    <div class="cus-b">
+      <div class="cus-k"><div><small>عدد الطلبات</small><b class="num">${k.n}</b></div><div><small>إجمالي المشتريات</small><b class="num">${m2(k.total)}</b></div><div><small>متوسط الطلب</small><b class="num">${m2(k.avg)}</b></div>
+        <div><small>أول طلب</small><b class="num">${dmy(k.first.day || "")}</b></div><div><small>آخر طلب</small><b class="num">${dmy(k.last.day || "")}</b></div></div>
+      ${k.fav.length ? `<div class="cus-f"><small>يطلب غالباً</small>${k.fav.map(([nm, q]) => `<span>${esc(nm)} <b class="num">×${q}</b></span>`).join("")}</div>` : ""}
+      <div class="cus-l"><small>آخر الطلبات</small>${k.paid.slice(0, 5).map(o => `<div><span class="num">${dmy(o.day || "")}</span><span>${tName(o.type)}</span><span class="it">${lines(o)}</span><b class="num">${m2(+o.total || 0)}</b></div>`).join("")}</div>
+      ${r.cache ? `<p class="small muted" style="margin:6px 0 0">بدون إنترنت: قد لا يكون السجل كاملاً</p>` : ""}
+    </div></details>`;
+}
+/* يربط حقل الجوال بمربع السجل؛ nameSel: حقل الاسم يُملأ بآخر اسم معروف للعميل إن كان فارغاً */
+function custBind(inpSel, boxSel, nameSel) {
+  const inp = $(inpSel), box = $(boxSel); if (!inp || !box) return;
+  let tok = 0, tmr = null;
+  const show = async () => {
+    const d = normPhone(inp.value.trim()), my = ++tok;
+    if (!/^05\d{8}$/.test(d)) { box.innerHTML = ""; return; }
+    box.innerHTML = `<div class="cus hint">${ic("person")}<span>جارٍ جلب سجل العميل…</span></div>`;
+    let r; try { r = await loyFetch(d); } catch (e) { if (my === tok) box.innerHTML = `<div class="cus hint">${ic("person")}<span>تعذّر جلب سجل العميل الآن</span></div>`; return; }
+    if (my !== tok) return;
+    box.innerHTML = custHtml(r);
+    const nm = nameSel && $(nameSel), known = custSum(r.L).name;
+    if (nm && !nm.value.trim() && known) { nm.value = known; if (nameSel === "#pnm") S.cart.name = known; }
+  };
+  inp.addEventListener("input", () => { clearTimeout(tmr); tmr = setTimeout(show, 350); });
+  show();
+}
 function openPay(method, ord) {
   if (!ord && S.cart.edit) { const e = saveEdit(true); return e ? openPay(method, e) : undefined; }
   if (!ord && !S.cart.type && S.cart.lines.length) return needType(() => openPay(method));
@@ -762,10 +809,10 @@ function openPay(method, ord) {
       ${typeBar()}<div class="pc-ic ${method}">${ic(lk ? TYPE_IC[method] : "card")}</div>
       <div class="due-l">المبلغ المطلوب</div><div class="big-amt"><span class="num">${m2(T)}</span> <small>ر.س</small></div>
       <p class="muted">${lk ? `تأكد أن الطلب مطابق لطلب ${tName(method)} في التطبيق.` : "أدخل المبلغ في جهاز الدفع، وبعد نجاح العملية اضغط «تمت العملية»."}</p>
-      <div class="pc-sum"><span><span class="num">${n}</span> صنف</span>${hasDisc ? `<span>بعد خصم <span class="num">${m2(dA)}</span></span>` : ""}</div>${!ord && !lk ? phoneField() + (loyCfg().on ? '<div id="ploy"></div>' : "") : ""}
+      <div class="pc-sum"><span><span class="num">${n}</span> صنف</span>${hasDisc ? `<span>بعد خصم <span class="num">${m2(dA)}</span></span>` : ""}</div>${!ord && !lk ? phoneField() + '<div id="pcus"></div>' + (loyCfg().on ? '<div id="ploy"></div>' : "") : ""}
       ${lk ? "" : `<button class="btn ghost block" id="psplit" style="margin-top:10px">${ic("swap")}تقسيم الدفع (جزء كاش وجزء شبكة)</button>`}</div>
       <div class="mdl-f"><button class="btn ghost" data-close>رجوع</button><button class="btn ${lk ? "pay-" + method : "ok"} wide" id="pok">${ic("check")}${lk ? "تأكيد الطلب" : "تمت العملية"}</button></div>`);
-    bindTypeBar(); bindPhone(); if (!ord && !lk && loyCfg().on) loyBind(method); $("#pok").onclick = () => { if (!ord && !takePhone()) return; $("#pok").disabled = true; complete(method, T, 0, ord); };
+    bindTypeBar(); bindPhone(); if (!ord && !lk) custBind("#pph", "#pcus", "#pnm"); if (!ord && !lk && loyCfg().on) loyBind(method); $("#pok").onclick = () => { if (!ord && !takePhone()) return; $("#pok").disabled = true; complete(method, T, 0, ord); };
     if ($("#psplit")) $("#psplit").onclick = () => { if (!ord && !takePhone()) return; openSplit(ord, method); };
     payKeys(e => { if (e.key === "Enter" && $("#pok") && !$("#pok").disabled) { e.preventDefault(); $("#pok").click(); } });
     return;
@@ -776,7 +823,7 @@ function openPay(method, ord) {
     <div class="cp-sum">${typeBar()}
       <div class="cp-r due"><span>المطلوب</span><b class="num">${m2(T)}</b></div>
       <div class="cp-r"><span>المستلم من العميل</span><b class="num" id="pg">${m2(T)}</b></div>
-      <div id="chg"></div>${!ord ? phoneField() + (loyCfg().on ? '<div id="ploy"></div>' : "") : ""}<button class="btn ghost block" id="psplit" style="margin-top:10px">${ic("swap")}تقسيم الدفع (جزء كاش وجزء شبكة)</button></div>
+      <div id="chg"></div>${!ord ? phoneField() + '<div id="pcus"></div>' + (loyCfg().on ? '<div id="ploy"></div>' : "") : ""}<button class="btn ghost block" id="psplit" style="margin-top:10px">${ic("swap")}تقسيم الدفع (جزء كاش وجزء شبكة)</button></div>
     <div class="cp-pad"><div class="quick"><button data-q="${T}" class="ex">المبلغ تماماً</button>${quick.map(x => `<button data-q="${x}" class="num">${x}</button>`).join("")}</div>
       <div class="kp">${["7", "8", "9", "4", "5", "6", "1", "2", "3", ".", "0", "b"].map(k => `<button data-kp="${k}" class="${k === "b" ? "fn" : ""}" aria-label="${k === "b" ? "حذف رقم" : k}">${k === "b" ? ic("back") : k}</button>`).join("")}</div></div></div>
     <div class="mdl-f"><button class="btn ghost" data-close>رجوع</button><button class="btn ok wide" id="pok">${ic("check")}تأكيد الدفع</button></div>`, { mid: true });
@@ -791,7 +838,7 @@ function openPay(method, ord) {
     upd(); };
   $$("#ov [data-q]").forEach(b => b.onclick = () => { given = String(+b.dataset.q); upd(); });
   $$("#ov [data-kp]").forEach(b => b.onclick = () => key(b.dataset.kp));
-  upd(); bindTypeBar(); bindPhone(); if (!ord && loyCfg().on) loyBind("cash");
+  upd(); bindTypeBar(); bindPhone(); if (!ord) custBind("#pph", "#pcus", "#pnm"); if (!ord && loyCfg().on) loyBind("cash");
   $("#psplit").onclick = () => { if (!ord && !takePhone()) return; openSplit(ord, "cash"); };
   $("#pok").onclick = () => { const g = val(); if (g < T) return; if (!ord && !takePhone()) return; $("#pok").disabled = true; complete("cash", g, r2(g - T), ord); };
   payKeys(e => { if (!$("#ov .cashpay") || ["pph", "pnm"].includes(document.activeElement?.id)) return; if (/^\d$/.test(e.key) || e.key === ".") { e.preventDefault(); key(e.key); } else if (e.key === "Backspace") { e.preventDefault(); key("b"); } else if (e.key === "Enter" && !$("#pok").disabled) { e.preventDefault(); $("#pok").click(); } });
@@ -977,10 +1024,10 @@ function sendKitchen() {
     <p class="small muted" style="margin:0 0 12px;line-height:1.7">للطلبات بالاتصال: تُطبع ورقة المطبخ الآن، ولا يُحسب الطلب في المبيعات حتى يحضر العميل ويدفع. إن لم يحضر يُلغى من «بانتظار الدفع».</p>
     ${typeBar()}
     <div class="f"><label for="kph">رقم جوال العميل <b style="color:var(--bad)">*</b></label><input id="kph" type="tel" inputmode="tel" dir="ltr" maxlength="16" placeholder="05xxxxxxxx" autocomplete="off" value="${esc(S.cart.phone || "")}"></div>
-    <div class="f"><label for="knm">اسم العميل (اختياري)</label><input id="knm" maxlength="30" placeholder="مثال: أبو محمد" autocomplete="off" value="${esc(S.cart.name || "")}"></div>
+    <div class="f"><label for="knm">اسم العميل (اختياري)</label><input id="knm" maxlength="30" placeholder="مثال: أبو محمد" autocomplete="off" value="${esc(S.cart.name || "")}"></div><div id="kcus"></div>
     <div class="cp-r due"><span>المبلغ عند الاستلام</span><b class="num">${m2(total())}</b></div></div>
     <div class="mdl-f"><button class="btn ghost" data-close>رجوع</button><button class="btn wide" id="kok" style="background:#C2410C">${ic("fire")}إرسال للمطبخ</button></div>`);
-  bindTypeBar(); setTimeout(() => $("#kph")?.focus(), 60);
+  bindTypeBar(); custBind("#kph", "#kcus", "#knm"); setTimeout(() => $("#kph")?.focus(), 60);
   const go = () => { const ph = normPhone($("#kph").value);
     if (!/^05\d{8}$/.test(ph)) { toast("اكتب رقم جوال صحيح يبدأ بـ 05 (10 أرقام)", true); $("#kph").focus(); return; }
     $("#kok").disabled = true;

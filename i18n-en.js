@@ -1335,5 +1335,21 @@ window.AQ_EN = {
 "=العميل": "Customer",
 "» على كل الـ": "” on all",
 "» على": "” on",
-"اضغطها مرة أخرى لحبة أخرى": "Tap it again for one more piece"
+"اضغطها مرة أخرى لحبة أخرى": "Tap it again for one more piece",
+"عميل جديد": "New customer",
+"— أول طلب له": "— first order",
+"عميل دائم": "Regular customer",
+"=عميل": "Customer",
+"=السجل": "History",
+"إجمالي المشتريات": "Total spent",
+"يطلب غالباً": "Usually orders",
+"آخر الطلبات": "Recent orders",
+"تنبيه:": "Warning:",
+"لم يستلمها العميل — آخرها": "orders the customer did not collect — latest",
+"جارٍ جلب سجل العميل…": "Loading customer history…",
+"تعذّر جلب سجل العميل الآن": "Couldn't load customer history now",
+"بدون إنترنت: قد لا يكون السجل كاملاً": "Offline: the history may be incomplete",
+"(بدون إنترنت: قد لا يكون السجل كاملاً)": "(offline: the history may be incomplete)",
+"=طلب": "order",
+"طلب لم يستلمه العميل —": "an order the customer did not collect —"
 };
