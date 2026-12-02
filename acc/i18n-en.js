@@ -4212,5 +4212,8 @@ window.ACC_EN = {
 "عاد الاتصال… جاري التحديث": "Back online… updating",
 "لا يوجد اتصال بالإنترنت — لم يُحفظ شيء. أعد المحاولة عند عودة الاتصال.": "No internet connection — nothing was saved. Try again once you're back online.",
 "الاتصال بطيء… جاري الحفظ، لا تغلق الصفحة": "Slow connection… saving, don't close the page",
-"لا يوجد اتصال بالإنترنت للتحقق من صلاحيتك — سيُعاد الفتح تلقائياً عند عودة الاتصال": "No internet connection to verify your access — AQ ACC will reopen automatically once you're back online"
+"لا يوجد اتصال بالإنترنت للتحقق من صلاحيتك — سيُعاد الفتح تلقائياً عند عودة الاتصال": "No internet connection to verify your access — AQ ACC will reopen automatically once you're back online",
+"ابحث عن تقرير… (مثال: رواتب، مورد، ضريبة)": "Search reports… (e.g. payroll, supplier, VAT)",
+"ابحث عن تقرير": "Search reports",
+"لا يوجد تقرير بهذا الاسم — جرّب كلمة أخرى.": "No report matches — try another word."
 };
