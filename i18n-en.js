@@ -1332,5 +1332,8 @@ window.AQ_EN = {
 "وجبة مجانية": "Free meal",
 "=كل": "Every",
 "ختم واحد في اليوم": "one stamp a day",
-"=العميل": "Customer"
+"=العميل": "Customer",
+"» على كل الـ": "” on all",
+"» على": "” on",
+"اضغطها مرة أخرى لحبة أخرى": "Tap it again for one more piece"
 };

@@ -4,7 +4,7 @@
 import * as F from "./fb.js";
 import { firebaseConfig } from "./firebase-config.js";
 
-const VERSION = "2.18.3";
+const VERSION = "2.18.4";
 /* the screen language (per device): Arabic or English; the receipt and kitchen ticket stay Arabic */
 const isEn = () => !!(window.aqLang && window.aqLang() === "en");
 const langLink = id => `<button type="button" class="link" id="${id}" data-noi18n style="color:var(--mut);font-size:14px">${isEn() ? "العربية" : "English"}</button>`;
@@ -444,8 +444,25 @@ function addItem(id) {
   if (it.addon) {
     const tgt = L.find(l => l.key === S.cart.sel) || L.filter(l => !l.addon).at(-1);
     if (!tgt) return toast("أضف الصنف أولاً ثم الإضافة عليه");
-    tgt.mods.push({ id: it.id, name: it.name, price: priceOf(it), ref: it.ref || null }); S.cart.sel = tgt.key;
-    toast(tgt.qty > 1 ? `أُضيف «${it.name}» إلى كل الـ ${tgt.qty} من ${tgt.name} (+${m2(priceOf(it) * tgt.qty)} ر.س). لحبة واحدة فقط: أضف الصنف سطراً مستقلاً ثم الإضافة عليه` : `أُضيف «${it.name}» إلى ${tgt.name}`);
+    const md = { id: it.id, name: it.name, price: priceOf(it), ref: it.ref || null };
+    /* an add-on goes on ONE piece per tap. On a line of several, one piece moves to a line of the same item with the add-on
+       (made if missing); the selection stays on the plain line, so each further tap moves one more piece, until the last
+       piece joins the others. Kitchen, receipt, stock and reports read ordinary lines, so nothing downstream changes. */
+    const same = (a, b) => a.id === b.id && a.price === b.price && JSON.stringify(a.notes || []) === JSON.stringify(b.notes || []) && (a.note || "") === (b.note || "")
+      && JSON.stringify(a.mods.map(m => m.id)) === JSON.stringify(b.mods.map(m => m.id));
+    const want = { ...tgt, mods: [...tgt.mods, md] }, sib = L.find(l => l !== tgt && same(l, want));
+    if (tgt.qty > 1) {
+      if (sib) sib.qty++; else L.splice(L.indexOf(tgt) + 1, 0, { ...tgt, key: rid(5), qty: 1, mods: [...tgt.mods.map(m => ({ ...m })), md], notes: [...(tgt.notes || [])], was: undefined, wasMods: undefined });
+      tgt.qty--; S.cart.sel = tgt.key;
+      const n = (sib ? sib.qty : 1), tot = n + tgt.qty;
+      toast(`«${it.name}» على ${n} من أصل ${tot} — ${tgt.name}. اضغطها مرة أخرى لحبة أخرى`);
+    } else if (sib) {
+      sib.qty++; L.splice(L.indexOf(tgt), 1); S.cart.sel = sib.key;
+      toast(`«${it.name}» على كل الـ ${sib.qty} من ${sib.name}`);
+    } else {
+      tgt.mods.push(md); S.cart.sel = tgt.key;
+      toast(`أُضيف «${it.name}» إلى ${tgt.name}`);
+    }
   } else {
     const ex = L.find(l => l.id === id && !l.mods.length && !hasNotes(l));
     if (ex) { ex.qty++; S.cart.sel = ex.key; }
