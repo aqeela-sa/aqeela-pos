@@ -962,8 +962,12 @@ nav.tabs a[hidden],.nav-more[hidden]{display:none!important}
 .acc-lg-logo{width:64px;height:64px;border-radius:14px;align-self:center;margin-bottom:4px}
 .acc-lg h1{margin:0;font-size:20px;text-align:center}.acc-lg-sub{margin:0 0 8px;text-align:center;color:#6e6e73;font-size:14px}
 .acc-lg label{font-size:13px;font-weight:700;color:#3a3a3c;margin-top:4px}
-.acc-lg input{font:inherit;font-size:16px;padding:12px 14px;border:1px solid #d2d2d7;border-radius:10px;outline:none}
-.acc-lg input:focus{border-color:#C1121F;box-shadow:0 0 0 3px rgba(193,18,31,.15)}
+.acc-lg{color-scheme:light}
+#acc_login .acc-lg input{font:inherit;font-size:16px;padding:12px 14px;border:1px solid #d2d2d7;border-radius:10px;outline:none;background:#fff;color:#1d1d1f;-webkit-text-fill-color:#1d1d1f;caret-color:#C1121F;appearance:none;-webkit-appearance:none}
+/* the login card is always light: a dark system theme (Windows/Firefox) or browser autofill must not paint the boxes dark */
+#acc_login .acc-lg input:-webkit-autofill,#acc_login .acc-lg input:-webkit-autofill:hover,#acc_login .acc-lg input:-webkit-autofill:focus{-webkit-box-shadow:0 0 0 40px #fff inset;-webkit-text-fill-color:#1d1d1f;transition:background-color 9999s}
+#acc_login .acc-lg input:autofill{background:#fff;color:#1d1d1f}
+#acc_login .acc-lg input:focus{border-color:#C1121F;box-shadow:0 0 0 3px rgba(193,18,31,.15)}
 .acc-lg button{margin-top:12px;font:inherit;font-weight:700;font-size:16px;padding:13px;border:0;border-radius:12px;background:#C1121F;color:#fff;cursor:pointer}
 .acc-lg button:disabled{opacity:.6}
 .acc-lg-err{background:#FDECEE;color:#B3261E;border-radius:10px;padding:10px 12px;font-size:14px}
