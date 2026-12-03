@@ -4220,5 +4220,6 @@ window.ACC_EN = {
 "حان تحويله": "Due now",
 "لم يحن بعد": "Not due yet",
 "لا يتأثر بالفترة المختارة": "Not affected by the selected period",
-"موعده": "due"
+"موعده": "due",
+"اكتب اسم المشتري (صاحب العهدة) ليُخصم جزء العهدة من عهدته": "Enter the buyer (custody holder) so the custody part is taken from their custody"
 };
