@@ -91,7 +91,10 @@ function pfLedger(pf){
     x.st = x.left <= 0.009 ? "paid" : x.recv > 0 ? "part" : t > addDays(x.due, 2) ? "late" : "wait";
   });
   const net = r2(days.reduce((a, x) => a + x.net, 0)), got = r2(tr.reduce((a, x) => a + n(x.amount), 0));
-  return {days, tr, net, got, bal: r2(net - got), late: r2(days.filter(x => x.st === "late" || (x.st === "part" && t > addDays(x.due, 2))).reduce((a, x) => a + x.left, 0)), extra: r2(Math.max(0, pool))};
+  /* the balance split by the platform's own schedule: what is already due (its transfer date has come) and what is not yet */
+  const open = days.filter(x => x.left > 0.009), now = r2(open.filter(x => x.due <= t).reduce((a, x) => a + x.left, 0));
+  const nextDue = open.filter(x => x.due > t).map(x => x.due).sort()[0] || "", dueDate = open.filter(x => x.due <= t).map(x => x.due).sort().pop() || "";
+  return {days, tr, net, got, now, later: r2(Math.max(0, r2(net - got) - now)), nextDue, dueDate, bal: r2(net - got), late: r2(days.filter(x => x.st === "late" || (x.st === "part" && t > addDays(x.due, 2))).reduce((a, x) => a + x.left, 0)), extra: r2(Math.max(0, pool))};
 }
 
 /* Firestore keeps no arrays inside arrays: delivery tiers are stored as {min, fee} and used as [min, fee] */
@@ -172,7 +175,7 @@ function renderPlatforms(){
     return `<button type="button" class="pf-card ${p.id === S.pfSel ? "on" : ""}" data-pf="${esc(p.id)}">
       <b>${esc(p.name)}</b><span class="small muted">${c ? pfSummary(c) : "لا يوجد عقد"}</span>
       <span class="pf-v num">${fmt(sales)}</span><span class="small muted">مبيعات ${rgShort()} · الرسوم <span class="num">${sales ? pct(fees / sales) : "—"}</span></span>
-      <span class="small ${L.late > 0.009 ? "neg" : ""}">المستحق <b class="num">${fmt(Math.max(0, L.bal))}</b>${L.late > 0.009 ? ` · متأخر <b class="num">${fmt(L.late)}</b>` : ""}</span></button>`; }).join("")}</div>`;
+      <span class="small ${L.late > 0.009 ? "neg" : ""}">المستحق حتى اليوم <b class="num">${fmt(Math.max(0, L.bal))}</b>${L.now > 0.009 ? ` · حان تحويله <b class="num">${fmt(L.now)}</b>` : ""}${L.late > 0.009 ? ` · متأخر <b class="num">${fmt(L.late)}</b>` : ""}</span></button>`; }).join("")}</div>`;
   cards.querySelectorAll("[data-pf]").forEach(b => b.onclick = () => { S.pfSel = b.dataset.pf; renderPlatforms(); });
   const pf = S.platforms.find(p => p.id === S.pfSel); if (!pf || !S.pos || !S.pos.ready) return;
   const tab = S.pfTab || "daily";
@@ -195,7 +198,10 @@ function pfDaily(pf, el){
       <div class="kpi"><span class="l">مبيعات ${esc(pf.name)} · ${rgShort()}</span><span class="v num">${fmt(sum("sales"))}</span><span class="small muted">${sum("n")} طلب من الكاشير${days.some(x => x.src) ? " + أيام من صفحة المبيعات" : ""}</span></div>
       <div class="kpi orange"><span class="l">العمولة والرسوم</span><span class="v num">${fmt(sum("fees"))}</span><span class="small muted">النسبة الفعلية <span class="num">${sum("sales") ? pct(sum("fees") / sum("sales")) : "—"}</span></span></div>
       <div class="kpi green"><span class="l">الصافي المستحق لك</span><span class="v num">${fmt(sum("net"))}</span><span class="small muted">عن ${rgShort()}</span></div>
-      <div class="kpi ${L.late > 0.009 ? "orange" : "dark"}"><span class="l">الرصيد المستحق ${pfStart(pf) ? `منذ <span class="num">${dmy(pfStart(pf))}</span>` : ""}</span><span class="v num">${fmt(Math.max(0, L.bal))}</span><span class="small muted">${L.late > 0.009 ? `منه متأخر <span class="num">${fmt(L.late)}</span> · ` : ""}آخر تحويل ${last ? `<span class="num">${dmy(last.date)}</span> (${fmt(n(last.amount))})` : "—"}</span></div></div>
+      <div class="kpi ${L.late > 0.009 ? "orange" : "dark"}"><span class="l">الرصيد المستحق حتى اليوم</span><span class="v num">${fmt(Math.max(0, L.bal))}</span><span class="small muted pf-split">لا يتأثر بالفترة المختارة${pfStart(pf) ? ` · منذ <span class="num">${dmy(pfStart(pf))}</span>` : ""}</span>
+        <span class="pf-due"><span>حان تحويله${L.dueDate ? ` <small>موعده <span class="num">${dmy(L.dueDate)}</span></small>` : ""}</span><b class="num">${fmt(L.now)}</b></span>
+        <span class="pf-due later"><span>لم يحن بعد${L.nextDue ? ` <small>موعده <span class="num">${dmy(L.nextDue)}</span></small>` : ""}</span><b class="num">${fmt(L.later)}</b></span>
+        <span class="small muted">${L.late > 0.009 ? `منه متأخر <span class="num">${fmt(L.late)}</span> · ` : ""}آخر تحويل ${last ? `<span class="num">${dmy(last.date)}</span> (${fmt(n(last.amount))})` : "—"}</span></div></div>
     ${L.late > 0.009 ? `<div class="note warn" style="margin-bottom:12px"><b>تنبيه:</b> مبالغ مرّ موعد تحويلها المتوقع ولم تصل: <b class="num">${fmt(L.late)}</b>. راجع كشف البنك أو تواصل مع ${esc(pf.name)}.</div>` : ""}
     ${L.extra > 0.009 ? `<div class="note" style="margin-bottom:12px">وصل من ${esc(pf.name)} أكثر من المستحق المحسوب بـ <b class="num">${fmt(L.extra)}</b> — قد تكون رسوم العقد أعلى من الفعلية، أو تحويل لم يُسجَّل باسم التطبيق الصحيح.</div>` : ""}
     <div class="tw stick"><table><thead><tr><th>يوم الوردية</th><th class="n">الطلبات</th><th class="n">المبيعات</th><th class="n">العمولة</th><th class="n">الدفع الإلكتروني</th><th class="n">التوصيل</th><th class="n">رسوم أخرى</th><th class="n">الصافي المستحق</th><th>موعد التحويل المتوقع</th><th class="n">وصل منه</th><th>الحالة</th></tr></thead><tbody>

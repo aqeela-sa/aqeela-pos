@@ -4215,5 +4215,10 @@ window.ACC_EN = {
 "لا يوجد اتصال بالإنترنت للتحقق من صلاحيتك — سيُعاد الفتح تلقائياً عند عودة الاتصال": "No internet connection to verify your access — AQ ACC will reopen automatically once you're back online",
 "ابحث عن تقرير… (مثال: رواتب، مورد، ضريبة)": "Search reports… (e.g. payroll, supplier, VAT)",
 "ابحث عن تقرير": "Search reports",
-"لا يوجد تقرير بهذا الاسم — جرّب كلمة أخرى.": "No report matches — try another word."
+"لا يوجد تقرير بهذا الاسم — جرّب كلمة أخرى.": "No report matches — try another word.",
+"الرصيد المستحق حتى اليوم": "Balance due to date",
+"حان تحويله": "Due now",
+"لم يحن بعد": "Not due yet",
+"لا يتأثر بالفترة المختارة": "Not affected by the selected period",
+"موعده": "due"
 };
