@@ -4221,5 +4221,10 @@ window.ACC_EN = {
 "لم يحن بعد": "Not due yet",
 "لا يتأثر بالفترة المختارة": "Not affected by the selected period",
 "موعده": "due",
-"اكتب اسم المشتري (صاحب العهدة) ليُخصم جزء العهدة من عهدته": "Enter the buyer (custody holder) so the custody part is taken from their custody"
+"اكتب اسم المشتري (صاحب العهدة) ليُخصم جزء العهدة من عهدته": "Enter the buyer (custody holder) so the custody part is taken from their custody",
+"ضريبة على رسوم المنصة": "VAT on the platform's fees",
+"ضريبة على رسوم المنصة %": "VAT on the platform's fees %",
+"(مثلاً 15)": "(e.g. 15)",
+"تُضاف على العمولة والرسوم والتوصيل": "added to the commission, fees and delivery",
+"+ ضريبتها": "+ its VAT"
 };

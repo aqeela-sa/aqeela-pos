@@ -35,10 +35,12 @@ function pfContract(pf, day){
 }
 function pfDelivery(c, t){ let f = 0; [...(c.tiers || [])].sort((a, b) => n(a[0]) - n(b[0])).forEach(([min, fee]) => { if (t >= n(min)) f = n(fee); }); return f; }
 /* what the platform keeps from one order of value t, by the contract */
+const pfVat = c => 1 + n(c && c.feeVatPct) / 100;
 function pfFee(c, t){
-  if (!c) return {comm:0, pay:0, del:0, extra:0, total:0};
-  const comm = t * n(c.commissionPct) / 100, pay = t * n(c.paymentPct) / 100, del = pfDelivery(c, t), extra = n(c.perOrder);
-  return {comm, pay, del, extra, total: comm + pay + del + extra};
+  if (!c) return {comm:0, pay:0, del:0, extra:0, total:0, vat:0};
+  const g = pfVat(c), b = t * n(c.commissionPct) / 100 + t * n(c.paymentPct) / 100 + pfDelivery(c, t) + n(c.perOrder);
+  const comm = t * n(c.commissionPct) / 100 * g, pay = t * n(c.paymentPct) / 100 * g, del = pfDelivery(c, t) * g, extra = n(c.perOrder) * g;
+  return {comm, pay, del, extra, total: comm + pay + del + extra, vat: b * (g - 1)};
 }
 const PF_SUM = Object.freeze({summary:true});
 const pfDayOf = (o, sday) => (o.shiftId && sday.get(o.shiftId)) || o.day;
@@ -63,7 +65,7 @@ function pfFromSales(pf, rows, sday){
   for (const s of (S.sales ? S.sales.values() : [])){
     const day = s.date || s.id; if (!day || (st && day < st) || have.has(day)) continue;
     const t = r2(n(s.delivery) - (other.get(day) || 0)); if (t <= 0.004) continue;
-    const c = pfContract(pf, day), comm = t * n(c && c.commissionPct) / 100, pay = t * n(c && c.paymentPct) / 100;
+    const c = pfContract(pf, day), comm = t * n(c && c.commissionPct) / 100 * pfVat(c), pay = t * n(c && c.paymentPct) / 100 * pfVat(c);
     out.push({o:null, src:"sales", day, t, c, approx: !!(c && ((c.tiers || []).length || n(c.perOrder))), f:{comm, pay, del:0, extra:0, total: comm + pay}});
   }
   return out;
@@ -116,7 +118,7 @@ function pfFeeMaps(){
 function pfDayComm(d){ const M = pfFeeMaps(); return M ? r2(M.pos.get(d) || 0) : null; }
 function pfDayCommAll(d){ const M = pfFeeMaps(); return M && M.all.has(d) ? r2(M.all.get(d)) : null; }
 /* the delivery-sales rate for a day typed on the sales page (Lokit's contract in force), for previews */
-function pfSalesRate(d){ const pf = (S.platforms || []).find(p => p.id === PF_SALES_APP); const c = pf && pfContract(pf, d || today()); return c ? (n(c.commissionPct) + n(c.paymentPct)) / 100 : null; }
+function pfSalesRate(d){ const pf = (S.platforms || []).find(p => p.id === PF_SALES_APP); const c = pf && pfContract(pf, d || today()); return c ? (n(c.commissionPct) + n(c.paymentPct)) / 100 * pfVat(c) : null; }
 /* receivable from all platforms, the same figures as the Apps page; null when not loaded (the caller falls back) */
 function pfReceivable(){
   if (!S.platforms || !S.pos || !S.pos.ready) return null;
@@ -187,7 +189,7 @@ function renderPlatforms(){
   ({daily:pfDaily, contract:pfContractTab, menu:pfMenu, report:pfReport})[tab](pf, $("#pf_body"));
 }
 const pfRange = (a, b) => a === b ? `<span class="num">${a}</span>` : `من <span class="num">${a}</span> إلى <span class="num">${b}</span>`;
-const pfSummary = c => [n(c.commissionPct) ? `عمولة ${n(c.commissionPct)}%` : "", n(c.paymentPct) ? `دفع ${n(c.paymentPct)}%` : "", (c.tiers || []).length ? `توصيل ${pfRange(Math.min(...c.tiers.map(t => n(t[1]))), Math.max(...c.tiers.map(t => n(t[1]))))}` : "", n(c.perOrder) ? `${fmt(n(c.perOrder))} للطلب` : ""].filter(Boolean).join(" + ") || "بدون رسوم";
+const pfSummary = c => [n(c.commissionPct) ? `عمولة ${n(c.commissionPct)}%${n(c.feeVatPct) ? " + ضريبتها" : ""}` : "", n(c.paymentPct) ? `دفع ${n(c.paymentPct)}%` : "", (c.tiers || []).length ? `توصيل ${pfRange(Math.min(...c.tiers.map(t => n(t[1]))), Math.max(...c.tiers.map(t => n(t[1]))))}` : "", n(c.perOrder) ? `${fmt(n(c.perOrder))} للطلب` : ""].filter(Boolean).join(" + ") || "بدون رسوم";
 const PF_ST = {paid:['ok', "حُوِّل"], part:['warn', "جزئي"], wait:['info', "لم يحن"], late:['bad', "متأخر"]};
 
 /* ---- daily & receivables ---- */
@@ -230,6 +232,7 @@ function pfContractTab(pf, el){
         ${row("رسوم الدفع الإلكتروني", n(c.paymentPct) ? `<b class="num">${n(c.paymentPct)}%</b> من إجمالي الطلب` : "")}
         ${row("التوصيل على المطعم", (c.tiers || []).length ? [...c.tiers].sort((a, b) => n(a[0]) - n(b[0])).map(([m, f], i, A) => `${i + 1 < A.length ? (i === 0 && !n(m) ? `أقل من <span class="num">${n(A[i + 1][0])}</span>` : `من <span class="num">${m}</span> إلى <span class="num">${r2(n(A[i + 1][0]) - 0.01)}</span>`) : `<span class="num">${m}</span> فأكثر`} ← <b class="num">${f}</b> ريال`).join("<br>") : "")}
         ${row("رسوم ثابتة لكل طلب", n(c.perOrder) ? `<b class="num">${fmt(n(c.perOrder))}</b>` : "")}
+        ${row("ضريبة على رسوم المنصة", n(c.feeVatPct) ? `<b class="num">${n(c.feeVatPct)}%</b> تُضاف على العمولة والرسوم والتوصيل` : "")}
         ${row("إضافة HPlus", n(c.hplus) ? `<b class="num">${n(c.hplus)}</b> ريال لطلبات عملاء HPlus (لا تظهر في الكاشير، تُطابق من الفاتورة)` : "")}
         ${row("دورة التحويل", pfCycleText(c))}
         ${row("حساب الاستلام", c.bank && (c.bank.owner || c.bank.bank || c.bank.iban) ? esc([c.bank.owner, c.bank.bank, c.bank.iban].filter(Boolean).join(" · ")) : "")}
@@ -250,6 +253,7 @@ function pfContractDialog(pf, c){
       <div class="f"><label for="pc_comm">عمولة المنصة %</label><input id="pc_comm" type="number" step="0.01" min="0" max="100" inputmode="decimal" value="${has(x.commissionPct) ? x.commissionPct : ""}"></div>
       <div class="f"><label for="pc_pay">رسوم الدفع الإلكتروني %</label><input id="pc_pay" type="number" step="0.01" min="0" max="100" inputmode="decimal" value="${has(x.paymentPct) ? x.paymentPct : ""}"></div>
       <div class="f"><label for="pc_po">رسوم ثابتة لكل طلب</label><input id="pc_po" type="number" step="0.01" min="0" inputmode="decimal" value="${has(x.perOrder) && n(x.perOrder) ? x.perOrder : ""}"></div>
+      <div class="f"><label for="pc_fv">ضريبة على رسوم المنصة % <span class="muted">(مثلاً 15)</span></label><input id="pc_fv" type="number" step="0.01" min="0" max="100" inputmode="decimal" value="${has(x.feeVatPct) && n(x.feeVatPct) ? x.feeVatPct : ""}"></div>
       <div class="f wide"><label for="pc_tiers">التوصيل على المطعم حسب قيمة الطلب <span class="muted">(سطر لكل شريحة: من قيمة : الرسوم — مثال 40:8)</span></label><textarea id="pc_tiers" rows="4" dir="ltr" style="text-align:right">${esc((x.tiers || []).map(([m, f]) => `${m}:${f}`).join("\n"))}</textarea></div>
       <div class="f"><label for="pc_hp">إضافة HPlus أو ما يشبهها</label><input id="pc_hp" type="number" step="0.01" min="0" inputmode="decimal" value="${has(x.hplus) && n(x.hplus) ? x.hplus : ""}"></div>
       <div class="f"><label for="pc_cy">دورة التحويل</label><select id="pc_cy">${PF_CYCLES.map(([d, l]) => `<option value="${d}" ${n(x.cycleDays) === d ? "selected" : ""}>${l}</option>`).join("")}</select></div>
@@ -269,7 +273,7 @@ function pfContractDialog(pf, c){
   $("#pf_cf").onsubmit = async e => { e.preventDefault();
     const tiers = $("#pc_tiers").value.split(/\n|،|,/).map(s => s.trim()).filter(Boolean).map(s => s.split(/[:=\s]+/).map(Number)).filter(a => a.length >= 2 && !isNaN(a[0]) && !isNaN(a[1])).map(a => [a[0], a[1]]);
     const v = id => $(id).value === "" ? 0 : n($(id).value);
-    const nc = {id:cid, from:$("#pc_from").value, to:$("#pc_to").value, ref:$("#pc_ref").value.trim(), commissionPct:v("#pc_comm"), paymentPct:v("#pc_pay"), perOrder:v("#pc_po"), tiers, hplus:v("#pc_hp"), cycleDays:n($("#pc_cy").value) || 7, payDay1:v("#pc_p1"), payDay2:v("#pc_p2"),
+    const nc = {id:cid, from:$("#pc_from").value, to:$("#pc_to").value, ref:$("#pc_ref").value.trim(), commissionPct:v("#pc_comm"), paymentPct:v("#pc_pay"), perOrder:v("#pc_po"), feeVatPct:v("#pc_fv"), tiers, hplus:v("#pc_hp"), cycleDays:n($("#pc_cy").value) || 7, payDay1:v("#pc_p1"), payDay2:v("#pc_p2"),
       bank:{owner:$("#pc_bo").value.trim(), bank:$("#pc_bb").value.trim(), iban:$("#pc_bi").value.trim()}, notes:$("#pc_nt").value.trim()};
     if (nc.cycleDays === -1 && !(nc.payDay1 >= 1 && nc.payDay1 <= 31 && nc.payDay2 >= 1 && nc.payDay2 <= 31)){ toast("اكتب يومي التحويل (من 1 إلى 31)"); return; }
     if (nc.to && nc.to < nc.from){ toast("تاريخ الانتهاء قبل تاريخ البدء"); return; }
@@ -306,7 +310,7 @@ function pfPasteDialog(){
       $("#pp_save").onclick = async () => {
         let p = pf; if (!p){ p = {id:"p-" + Date.now().toString(36)}; }
         const cid = c.id || "c-" + (c.from || today()) ;
-        const nc = {id:cid, from:c.from || today(), to:c.to || "", ref:c.ref || "", commissionPct:n(c.commissionPct), paymentPct:n(c.paymentPct), perOrder:n(c.perOrder), tiers:(c.tiers || []).map(a => [n(a[0]), n(a[1])]), hplus:n(c.hplus), cycleDays:n(c.cycleDays) || 7, payDay1:n(c.payDay1), payDay2:n(c.payDay2), bank:c.bank || {}, notes:c.notes || ""};
+        const nc = {id:cid, from:c.from || today(), to:c.to || "", ref:c.ref || "", commissionPct:n(c.commissionPct), paymentPct:n(c.paymentPct), perOrder:n(c.perOrder), feeVatPct:n(c.feeVatPct), tiers:(c.tiers || []).map(a => [n(a[0]), n(a[1])]), hplus:n(c.hplus), cycleDays:n(c.cycleDays) || 7, payDay1:n(c.payDay1), payDay2:n(c.payDay2), bank:c.bank || {}, notes:c.notes || ""};
         const patch = pf ? {contracts:[...(pf.contracts || []).filter(z => z.id !== cid && z.from !== nc.from), nc]} : {name:J.platform, posKey:J.posKey || "", aliases:[J.platform], contracts:[nc], order:9};
         if (await pfSave(p, patch, "تم حفظ العقد")){ S.pfSel = p.id; S.pfTab = "contract"; closeModal(); renderPlatforms(); }
       };
@@ -320,7 +324,7 @@ function pfPasteDialog(){
 function pfMenu(pf, el){
   const M = (S.pos.menu || []).filter(m => m.active !== false).sort((a, b) => (a.cat || "") < (b.cat || "") ? -1 : (a.cat || "") > (b.cat || "") ? 1 : n(a.sort) - n(b.sort));
   if (!pf.posKey){ el.innerHTML = `<div class="note">${esc(pf.name)} غير مربوط بالكاشير بعد، فلا يوجد له منيو.</div>`; return; }
-  const c = pfContract(pf, today()), pctFee = c ? (n(c.commissionPct) + n(c.paymentPct)) / 100 : 0;
+  const c = pfContract(pf, today()), pctFee = c ? (n(c.commissionPct) + n(c.paymentPct)) / 100 * pfVat(c) : 0;
   const rows = M.map(m => { const rp = n(m.price), ap = m[pf.posKey]; const has2 = ap != null && ap !== "";
     const net = has2 ? r2(n(ap) * (1 - pctFee)) : null, cost = n(m.cost);
     return `<tr><td>${esc(m.name)}</td><td class="n">${rp ? money(rp) : "—"}</td><td class="n">${has2 ? `<b>${money(n(ap))}</b>` : '<span class="neg">غير مُسعّر</span>'}</td>
