@@ -2065,7 +2065,7 @@ async function exportXlsx(){
 /* ---------- RECONCILIATION ---------- */
 function viewRecon(){
   return `<div class="bar"><h2>المطابقة اليومية · الكاش والبنك</h2>${rgPicker()}</div>${readonlyNote()}
-    <div class="actions" style="justify-content:space-between"><div class="seg" role="tablist"><button type="button" data-m="cash">الخزنة (كاش)</button><button type="button" data-m="bank">البنك</button>${isStaff() ? "" : '<button type="button" data-m="stmt">كشف البنك</button>'}</div>
+    <div class="actions" style="justify-content:space-between"><div class="seg" role="tablist"><button type="button" data-m="cash">الخزنة (كاش)</button><button type="button" data-m="bank">البنك</button>${!stmtImpOk() ? "" : '<button type="button" data-m="stmt">كشف البنك</button>'}</div>
     <span class="small muted" id="rc_hint">اضغط على أي يوم لإدخال الجرد الفعلي أو الإيداع والسحب.</span></div>
     <div id="list"></div>`;
 }
@@ -2092,7 +2092,7 @@ function renderReconList(){
   const el = $("#list"); if (!el) return;
   if (S.reconTab === "stmt"){ S.reconMode = "stmt"; S.reconTab = null; }
   document.querySelectorAll(".seg button").forEach(b => b.classList.toggle("on", b.dataset.m === S.reconMode));
-  if (S.reconMode === "stmt" && !isStaff()){ const h = $("#rc_hint"); if (h) h.textContent = "حركات كشف حساب البنك ومطابقتها مع البرنامج"; renderBankStmt(el); return; }
+  if (S.reconMode === "stmt" && stmtImpOk()){ const h = $("#rc_hint"); if (h) h.textContent = "حركات كشف حساب البنك ومطابقتها مع البرنامج"; renderBankStmt(el); return; }
   { const h = $("#rc_hint"); if (h) h.textContent = "اضغط على أي يوم لإدخال الجرد الفعلي أو الإيداع والسحب."; }
   if (S.reconMode === "stmt") S.reconMode = "bank";
   const R = curR(), all = ledger(), rows = all.filter(r => inR(r.date,R)), t = today();
@@ -6138,11 +6138,12 @@ function gdSteps(){
       how:"افتح الملخص اليومي وتأكد من الأرقام والتنبيهات، ثم «مشاركة الملخص» على واتساب أو «تنزيل PDF».",
       st: gdMarked("share:" + t) ? ["ok", "تم إرساله اليوم"] : ["todo", "لم يُرسل اليوم"]}
   ];
-  if (!adm) return {daily, weekly:[], monthly:[]};
-  { const B = bankStmt();
+  /* the bank statement task: for whoever may import it (the managers, and the data-entry employee with the reconciliation page) */
+  if (adm || stmtImpOk()) { const B = bankStmt();
     daily.splice(1, 0, {k:"bank", t:"استيراد كشف البنك", when:"مع الجرد", go:"#recon", btn:"كشف البنك", pre:() => { S.reconMode = "stmt"; },
       how:"نزّل كشف الحساب CSV من تطبيق البنك واستورده من «المطابقة اليومية ← كشف البنك». الحركات المكررة تُتجاهل، وتُسجَّل الرسوم وتسويات البطاقات تلقائياً.",
       st: B && B.hi >= y ? ["ok", `الكشف مستورد حتى ${dmy(B.hi).slice(0, 5)}`] : B ? ["todo", `آخر كشف حتى ${dmy(B.hi).slice(0, 5)}`] : ["todo", "لم يُستورد كشف بعد"]}); }
+  if (!adm) return {daily, weekly:[], monthly:[]};
   const px = priceStats(addDays(t, -30), t).filter(x => x.chg != null && x.chg >= 0.1), ap = apTotal(), ar = appReceivable().left;
   const weekly = [
     ...(S.isOwner ? [{k:"bk", t:"تنزيل نسخة احتياطية كاملة", go:"#setup", btn:"النسخ الاحتياطي",
@@ -6212,7 +6213,7 @@ function renderGuide(){
       <a class="btn ghost sm" href="${s.go}" data-gd="${s.k}">${s.btn}</a></li>`).join("")}</ol></div>`;
   el.innerHTML = `<div class="gd">
     <div class="card gd-top"><div class="gd-ring" style="--p:${(dDone / G.daily.length * 100).toFixed(0)}"><span class="num">${dDone}/${G.daily.length}</span></div>
-      <div><b>${dDone === G.daily.length ? "أنجزت مهام اليوم كاملة 👏" : "مهام اليوم"}</b><div class="small muted">الترتيب المقترح: الجرد${isStaff() ? "" : " وكشف البنك"} ← مبيعات أمس ← الفواتير والعهد ← مراجعة الفروقات ← إرسال الملخص.</div></div></div>
+      <div><b>${dDone === G.daily.length ? "أنجزت مهام اليوم كاملة 👏" : "مهام اليوم"}</b><div class="small muted">الترتيب المقترح: الجرد${stmtImpOk() ? " وكشف البنك" : ""} ← مبيعات أمس ← الفواتير والعهد ← مراجعة الفروقات ← إرسال الملخص.</div></div></div>
     ${sec("كل يوم", "", G.daily, true)}${sec("كل أسبوع", '<span class="small muted">يفضّل يوم السبت</span>', G.weekly)}${sec("كل شهر", "", G.monthly)}
     <div class="card gd-sec"><div class="gd-hd"><h3>أسئلة سريعة</h3></div>${GD_FAQ.map(([q, a]) => `<details class="gd-q"><summary>${q}</summary><p>${a}</p></details>`).join("")}</div></div>`;
   el.querySelectorAll("[data-gd]").forEach(a => a.onclick = () => { const s = all.find(x => x.k === a.dataset.gd); if (s && s.pre) s.pre(); });
@@ -6470,6 +6471,9 @@ function btFresh(parsed){
   const left = new Map(); btLive().forEach(t => { const k = btCk(t); left.set(k, (left.get(k) || 0) + 1); });
   return parsed.filter(t => { const k = btCk(t), c = left.get(k) || 0; if (c > 0){ left.set(k, c - 1); return false; } return true; });
 }
+/* importing the bank statement: the managers, and a data-entry employee who has the reconciliation page. The import only adds
+   new statement rows (the database lets her create rows, never change or delete one) */
+function stmtImpOk(){ return !!S.canEdit || (isStaff() && staffSees("recon")); }
 function openBankImport(){
   $("#sheet").innerHTML = `<div class="entry bt-imp"><h3 style="margin:0">استيراد كشف حساب البنك</h3>
     <p class="small muted" style="margin:0">ملف CSV أو Excel محفوظ كـ CSV من بنك الرياض (أو أي بنك فيه أعمدة: التاريخ، الإيداع، الخصم، الرصيد). الحركات المكررة تُتجاهل تلقائياً، فيمكنك رفع كشف يغطي أياماً سبق رفعها: الكشف الأحدث يحل محل حركات الأيام نفسها في الكشف السابق، لأن البنك قد يعيد ترتيب حركات اليوم بعد اكتماله.</p>
@@ -6490,7 +6494,7 @@ function openBankImport(){
       <div><span>سحب صراف</span><b class="num">${fmt(sum("atm", t => t.dr))}</b><small>${cnt("atm")} عملية</small></div>
       <div><span>حوالات صادرة / واردة</span><b class="num">${fmt(sum("out", t => t.dr))} / ${fmt(sum("in", t => t.cr))}</b></div>
       <div><span>الرصيد آخر الكشف</span><b class="num">${fmt(parsed[parsed.length - 1].bal)}</b></div></div>`;
-    $("#bt_go").disabled = !fresh.length || !S.canEdit; if (!fresh.length) $("#bt_prev").insertAdjacentHTML("beforeend", '<p class="small muted">كل حركات هذا الكشف مرفوعة سابقاً.</p>');
+    $("#bt_go").disabled = !fresh.length || !stmtImpOk(); if (!fresh.length) $("#bt_prev").insertAdjacentHTML("beforeend", '<p class="small muted">كل حركات هذا الكشف مرفوعة سابقاً.</p>');
   };
   $("#bt_go").onclick = async () => {
     const base = Math.max(0, ...(S.bankTx || []).map(t => n(t.seq))) + 1;
@@ -6517,13 +6521,13 @@ function bankMatchRows(B){
 function renderBankStmt(el){
   const B = bankStmt();
   if (!B){ el.innerHTML = `<div class="card bg-empty"><h3 style="margin-top:0">لم يُرفع كشف حساب بعد</h3><p class="muted">ارفع كشف حساب البنك (CSV)، والبرنامج يطابق تسويات البطاقات ورسومها، ويقارن السحب والحوالات بمدفوعاتك المسجلة، ويعرض الفروقات وأسبابها.</p>
-    <button class="btn" type="button" id="bt_open" ${S.canEdit ? "" : "disabled"}>استيراد كشف البنك</button></div>`; $("#bt_open").onclick = openBankImport; return; }
+    <button class="btn" type="button" id="bt_open" ${stmtImpOk() ? "" : "disabled"}>استيراد كشف البنك</button></div>`; $("#bt_open").onclick = openBankImport; return; }
   const R = bankMatchRows(B), L = ledger(), last = L.find(r => r.date === B.hi) || {};
   const fees = sumBy(B.list, t => n(t.fee)), feesDriven = sumBy(R.filter(x => x.driven), x => x.o.fee);
   const ext = B.list.filter(t => t.kind === "atm" || t.kind === "out" || t.kind === "in");
   const lab = t => t.label ? `<span class="chip ${t.kind === "in" ? "info" : "ok"}">${esc(t.label)}</span>` : "";
   el.innerHTML = `<div class="actions" style="align-items:center"><span class="small muted">الكشف من <b class="num">${dmy(B.lo)}</b> إلى <b class="num">${dmy(B.hi)}</b> · يُعتمد في الحسابات من <b class="num">${dmy(B.from)}</b></span><span style="flex:1"></span>
-      <button class="btn" type="button" id="bt_open" ${S.canEdit ? "" : "disabled"}>استيراد كشف جديد</button></div>
+      <button class="btn" type="button" id="bt_open" ${stmtImpOk() ? "" : "disabled"}>استيراد كشف جديد</button></div>
     <div class="grid g4">
       <div class="kpi"><span class="l">رصيد البنك حسب الكشف</span><span class="v num">${fmt(B.by.get(B.hi).bal)}</span><span class="small muted">في ${dmy(B.hi)}</span></div>
       <div class="kpi"><span class="l">رصيد البنك في البرنامج</span><span class="v num">${fmt(last.bankExp)}</span>${last.bDiff != null ? `<span class="small">${last.bDiff === 0 ? '<span class="chip ok">مطابق</span>' : `<span class="chip ${last.bDiff > 0 ? "ok" : "bad"}">${last.bDiff > 0 ? "+" : ""}${fmt(last.bDiff)}</span>`}</span>` : ""}</div>

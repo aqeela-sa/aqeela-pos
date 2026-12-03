@@ -77,7 +77,7 @@ service cloud.firestore {
     match /acc_suppliers/{id}    { allow read: if anyone(); allow create, update: if isAdmin() || isStaff() || may(['suppliers', 'invoices', 'buy', 'guide']); allow delete: if isAdmin(); }
     match /acc_payments/{id}     { allow read: if anyone(); allow create, update: if isAdmin() || isStaff() || may(['suppliers', 'guide']); allow delete: if isAdmin(); }
     match /acc_attachments/{id}  { allow read: if anyone(); allow create, update: if isAdmin() || isStaff() || may(['invoices', 'buy', 'custody', 'sales', 'suppliers', 'guide']); allow delete: if isAdmin(); }
-    match /acc_bankTx/{id}       { allow read: if isAdmin() || isStaff() || isPartner() || may(['recon', 'accounting', 'reports', 'dashboard', 'daily', 'guide']); allow write: if isAdmin(); }
+    match /acc_bankTx/{id}       { allow read: if isAdmin() || isStaff() || isPartner() || may(['recon', 'accounting', 'reports', 'dashboard', 'daily', 'guide']); allow create: if isAdmin() || isStaff() || may(['recon']); allow update: if isAdmin() || ((isStaff() || may(['recon'])) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['label', 'note'])); allow delete: if isAdmin(); }
 
     // ---------- Accounting: pages the owner grants ----------
     match /acc_stockItems/{id}  { allow read: if anyone(); allow create, update: if isAdmin() || granted('stock'); allow delete: if isAdmin(); }
