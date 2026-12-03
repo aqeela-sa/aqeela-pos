@@ -6995,7 +6995,8 @@ function changed(kind){
   });
 }
 async function connect(){
-  route();
+  /* a page that fails to draw must never stop the connection: the data still loads and the page redraws with it */
+  try { route(); } catch(e){ console.error(e); }
   /* name what is still missing, so a closed permission shows where it is */
   S.timer = setTimeout(() => { const miss = NEED.filter(x => !S.loaded.has(x)).map(x => x + (S.failed && S.failed[x] ? ": " + S.failed[x] : ""));
     setStatus(navigator.onLine === false ? OFF_MSG : "تعذّر الوصول للبيانات حالياً؛ قد تكون الأرقام غير محدّثة" + (miss.length ? " (" + miss.join("، ") + ")" : "")); }, 10000);
@@ -7100,7 +7101,7 @@ async function fixAttFlags(){
 }
 if (window.__accHost) window.__accStart = connect; else connect();
 </script>
-<script src="apps.js?v=15"></script>
+<script src="apps.js?v=16"></script>
 <script src="kitchen.js?v=10"></script>
 <script src="purchase.js?v=6"></script>
 <script src="cashfc.js?v=9"></script>
