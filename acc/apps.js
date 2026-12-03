@@ -72,7 +72,9 @@ function pfFromSales(pf, rows, sday){
 }
 /* transfers count from the day the cashier started recording this platform's orders; earlier ones settle sales the cashier never saw */
 const pfStart = pf => { const d = pfOrders(pf).map(r => r.day).sort()[0]; return pf.trackFrom || d || null; };
-const pfTransfers = pf => { if (S.testView) return []; const st = pfStart(pf); return (S.apps || []).filter(x => pfByName(x.app) === pf && st && (x.to || x.date) >= st).sort((a, b) => a.date < b.date ? -1 : 1); };
+/* the platform of a transfer: by its app name; one saved without a name is matched by a platform name in its notes («حوالة لوكيت») */
+const pfOfTransfer = x => pfByName(x.app) || (!String(x.app || "").trim() ? (S.platforms || []).find(p => [p.name, ...(p.aliases || [])].some(a => a && pfKey(x.notes || "").includes(pfKey(a)))) || null : null);
+const pfTransfers = pf => { if (S.testView) return []; const st = pfStart(pf); return (S.apps || []).filter(x => pfOfTransfer(x) === pf && st && (x.to || x.date) >= st).sort((a, b) => a.date < b.date ? -1 : 1); };
 
 /* day by day: what the platform owes, what came in (oldest days settled first), and what is late */
 function pfLedger(pf){

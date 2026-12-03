@@ -4226,5 +4226,7 @@ window.ACC_EN = {
 "ضريبة على رسوم المنصة %": "VAT on the platform's fees %",
 "(مثلاً 15)": "(e.g. 15)",
 "تُضاف على العمولة والرسوم والتوصيل": "added to the commission, fees and delivery",
-"+ ضريبتها": "+ its VAT"
+"+ ضريبتها": "+ its VAT",
+"اختر التطبيق": "Choose the app",
+"اختر التطبيق الذي حوّل المبلغ، ليُخصم من مستحقاته": "Choose the app that sent the transfer, so it is taken off what it owes"
 };
