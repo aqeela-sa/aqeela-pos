@@ -1285,6 +1285,13 @@ function applyRole(){
   const menu = $("#nav_menu"); if (menu){ delete menu.dataset.built; menu.innerHTML = ""; }
   if (isStaff() && !STAFF_VIEWS.has(S.view)){ S.view = homeView(); if (location.hash !== "#" + S.view) history.replaceState(null, "", "#" + S.view); }
 }
+/* who may record a day from the cashier: the managers; and a data-entry employee who has the Sales page, for a day not
+   recorded yet or recorded by herself (recWrite enforces the same rule) */
+function posImpOk(ex){
+  if (S.canEdit) return true;
+  if (!(isStaff() && staffSees("sales"))) return false;
+  return !ex || ex.deleted || creatorOf(ex) === (S.uid || "-");
+}
 function recWrite(coll, id, data, action, msg){
   const ex = findRaw(coll, id);
   /* a data-entry employee may change or delete only what she entered herself */
@@ -6893,7 +6900,7 @@ function renderPos(){
       <td class="n"><b>${money(x.total)}</b>${x.voids ? `<div class="by">ملغاة ${x.voids} · <span class="num">${fmt(x.voidAmt)}</span></div>` : ""}${x.open ? `<div class="by neg">غير مدفوعة ${x.open} · <span class="num">${fmt(x.openAmt)}</span></div>` : ""}</td>
       <td class="n">${s ? `${money(st)}<div class="by">${isPos ? "من الكاشير" : "من فودكس"}${s.count ? ` · ${s.count} طلب` : ""}</div>` : '<span class="dash">لم يُسجَّل</span>'}</td>
       <td>${s ? chip(diff) : ""}${det && !isPos ? `<div class="by">${det}</div>` : ""}</td>
-      <td>${!S.testView && !live.has(x.date) && x.date <= t && S.canEdit && !isPos ? `<button type="button" class="btn ghost sm" data-posimp="${x.date}">${s ? "اعتماد أرقام الكاشير" : "تسجيل من الكاشير"}</button>` : ""}</td></tr>`;
+      <td>${!S.testView && !live.has(x.date) && x.date <= t && posImpOk(s) && !isPos ? `<button type="button" class="btn ghost sm" data-posimp="${x.date}">${s ? "اعتماد أرقام الكاشير" : "تسجيل من الكاشير"}</button>` : ""}</td></tr>`;
   }).join("");
   el.innerHTML = `${posSumNote()}<div class="grid g4" style="margin-bottom:14px">
       <div class="kpi"><span class="l">مبيعات الكاشير · ${esc(RL)}</span><span class="v num">${fmt(sum("total"))}</span><span class="small muted">${days.reduce((a, x) => a + x.count, 0)} طلب في ${days.length} يوم</span></div>
