@@ -1024,7 +1024,7 @@ const invHas = (x, m) => invParts(x).some(p => p.m === m && p.a > 0);
 /* what an invoice took from a custody holder: all of it when paid «من العهدة», that part of a split payment. That part is
    booked by the linked custody spend (inv_<id>), so expense totals take the invoice less this part — never twice */
 const invCusPart = x => !x || x.status === "غير مدفوعة" ? 0 : x.pay === "من العهدة" ? invTotal(x) : x.pay === "مقسّمة" && Array.isArray(x.pays) ? Math.round(x.pays.filter(p => p.m === "من العهدة").reduce((t, p) => t + n(p.a), 0) * 100) / 100 : 0;
-const payLabel = x => x.pay === "مقسّمة" && Array.isArray(x.pays) ? x.pays.filter(p => n(p.a) > 0).map(p => `${p.m === "مدى/بطاقة" ? "مدى" : p.m === "تحويل بنكي" ? "تحويل" : p.m === "من العهدة" ? "عهدة" : p.m} ${fmt(n(p.a))}`).join(" + ") : (x.pay || "");
+const payLabel = x => x.pay === "مقسّمة" && Array.isArray(x.pays) ? x.pays.filter(p => n(p.a) > 0).map(p => `${p.m === "مدى/بطاقة" ? "مدى" : p.m === "تحويل بنكي" ? "تحويل" : p.m === "من العهدة" ? "عهدة" + (p.who ? " " + p.who : "") : p.m} ${fmt(n(p.a))}`).join(" + ") : (x.pay || "");
 const STATUS = ["مدفوعة","غير مدفوعة"];
 const CTYPES = ["استلام عهدة","صرف من العهدة","إرجاع للصندوق"];
 const SOURCES = ["كاش","تحويل بنكي"];
@@ -1317,20 +1317,37 @@ const restoreRec = async (coll, id) => { const ok = await recWrite(coll, id, fin
    created, updated or removed together with the invoice. The invoice stays the purchase record (supplier, production cost);
    the spend is what lowers the custody balance and books the expense, as when it was entered by hand. */
 const invCusId = iid => "inv_" + iid;
-const invCusWant = x => !!(x && !x.deleted && x.status !== "غير مدفوعة" && invCusPart(x) > 0 && normName(x.buyer || ""));
-const invCusData = (iid, x) => ({date:x.date, employee:normName(x.buyer), type:"صرف من العهدة", amount:r2(invCusPart(x)), category:x.category || "", desc:`فاتورة ${x.supplier || ""}${x.no ? " رقم " + x.no : ""}`.trim(), ref:x.no || "", source:"", notes:"تلقائياً من فاتورة مدفوعة من العهدة", invId:iid});
+/* the custody parts of an invoice by holder: [{who, a}]. The buyer's part keeps the id inv_<invoice>; another holder's part
+   (an invoice bought by one person and paid partly from another's custody) gets inv_<invoice>_<holder> */
+function invCusParts(x){
+  if (!x || x.deleted || x.status === "غير مدفوعة") return [];
+  if (x.pay === "من العهدة") return [{who: normName(x.buyer || ""), a: r2(invTotal(x))}];
+  if (x.pay !== "مقسّمة" || !Array.isArray(x.pays)) return [];
+  const m = new Map();
+  x.pays.filter(p => p.m === "من العهدة" && n(p.a) > 0).forEach(p => { const w = normName(p.who || x.buyer || ""); m.set(w, r2((m.get(w) || 0) + n(p.a))); });
+  return [...m].map(([who, a]) => ({who, a}));
+}
+const invCusKey = (iid, x, who) => who === normName(x.buyer || "") || !who ? invCusId(iid) : invCusId(iid) + "_" + buyerKey(who).replace(/[^\p{L}\p{N}]/gu, "");
+const invCusWant = x => { const P = invCusParts(x); return P.length > 0 && P.every(p => p.who); };
+const invCusData = (iid, x, part) => ({date:x.date, employee:part.who, type:"صرف من العهدة", amount:r2(part.a), category:x.category || "", desc:`فاتورة ${x.supplier || ""}${x.no ? " رقم " + x.no : ""}`.trim(), ref:x.no || "", source:"", notes:"تلقائياً من فاتورة مدفوعة من العهدة", invId:iid});
 async function syncInvCus(iid, x){
-  const cid = invCusId(iid), c = findRaw("custody", cid), live = !!(c && !c.deleted);
-  if (!invCusWant(x)){ return live ? recWrite("custody", cid, c, "delete", "") : true; }
-  const d = invCusData(iid, x);
-  if (live && ["date","employee","amount","category","desc","ref"].every(k => String(c[k] ?? "") === String(d[k] ?? ""))) return true;
-  return recWrite("custody", cid, {...(c ? strip(c) : {}), ...d}, live ? "edit" : c ? "restore" : "create", "");
+  const want = invCusWant(x) ? invCusParts(x).map(part => [invCusKey(iid, x, part.who), invCusData(iid, x, part)]) : [], keep = new Set(want.map(([k]) => k));
+  let ok = true;
+  /* a linked spend no longer wanted (holder changed, part removed, invoice deleted) is removed */
+  for (const c of (S.raw[KEY.custody] || []).filter(c => !c.deleted && (c.invId === iid || c.id === invCusId(iid)) && !keep.has(c.id)))
+    ok = (await recWrite("custody", c.id, c, "delete", "")) && ok;
+  for (const [cid, d] of want){
+    const c = findRaw("custody", cid), live = !!(c && !c.deleted);
+    if (live && ["date","employee","amount","category","desc","ref"].every(k => String(c[k] ?? "") === String(d[k] ?? ""))) continue;
+    ok = (await recWrite("custody", cid, {...(c ? strip(c) : {}), ...d}, live ? "edit" : c ? "restore" : "create", "")) && ok;
+  }
+  return ok;
 }
 /* invoices paid from custody with no spend behind them yet: entered before this link existed. One entered by hand
    (same employee, day and amount) counts as covering it, so nothing is taken twice. */
 function invCusPending(){
   const st = S.settings.startDate || "", byHand = S.custody.filter(c => c.type === "صرف من العهدة" && !c.invId);
-  return S.invoices.filter(x => invCusWant(x) && (!st || x.date >= st)).filter(x => { const c = findRaw("custody", invCusId(x.id)); return !(c && !c.deleted); })
+  return S.invoices.filter(x => invCusWant(x) && (!st || x.date >= st)).filter(x => invCusParts(x).some(part => { const c = findRaw("custody", invCusKey(x.id, x, part.who)); return !(c && !c.deleted); }))
     .filter(x => !byHand.some(c => normName(c.employee || "") === normName(x.buyer) && c.date === x.date && Math.abs(n(c.amount) - invCusPart(x)) < 0.005));
 }
 function recDesc(coll, x){
@@ -1583,7 +1600,8 @@ function viewInvoices(){
       <div class="f"><label for="i_qty">الكمية <span class="muted" style="font-weight:400">(اختياري)</span></label><div class="actions" style="flex-wrap:nowrap"><input id="i_qty" type="number" step="0.001" min="0" inputmode="decimal" placeholder="مثل 20" style="min-width:0"><input id="i_unit" type="text" list="units" placeholder="الوحدة" style="max-width:96px;min-width:0"><datalist id="units">${UNITS.map(u => `<option value="${u}">`).join("")}</datalist></div><span class="by" id="i_up"></span></div>
       <div class="f"><label for="i_pay">طريقة الدفع</label><select id="i_pay">${opts(PAY,"كاش")}</select></div>
       <div class="f" id="i_psw" hidden style="grid-column:1/-1"><label>تقسيم المبلغ <span class="muted" style="font-weight:400">(اكتب كم دُفع بكل طريقة)</span></label>
-        <div class="actions" style="gap:10px;flex-wrap:wrap">${[["c","كاش"],["m","مدى/بطاقة"],["t","تحويل بنكي"],["u","من العهدة"]].map(([k,l]) => `<label class="small" style="display:flex;gap:6px;align-items:center">${l}<input id="i_ps_${k}" type="number" step="0.01" min="0" inputmode="decimal" style="width:120px"></label>`).join("")}</div>
+        <div class="actions" style="gap:10px;flex-wrap:wrap">${[["c","كاش"],["m","مدى/بطاقة"],["t","تحويل بنكي"]].map(([k,l]) => `<label class="small" style="display:flex;gap:6px;align-items:center">${l}<input id="i_ps_${k}" type="number" step="0.01" min="0" inputmode="decimal" style="width:120px"></label>`).join("")}</div>
+        <div class="actions" id="i_psu" style="gap:10px;flex-wrap:wrap;margin-top:8px">${psHolders().map((w, i) => `<label class="small" style="display:flex;gap:6px;align-items:center">عهدة ${esc(w.name)}${w.left != null ? ` <span class="muted num">(${fmt(w.left)})</span>` : ""}<input id="i_ps_u${i}" data-psw="${esc(w.name)}" type="number" step="0.01" min="0" inputmode="decimal" style="width:110px"></label>`).join("")}</div>
         <span class="by" id="i_ps_h"></span></div>
       <div class="f" id="i_cdw"><label for="i_cdate">تاريخ الصرف من الخزنة <span class="muted" style="font-weight:400">(اختياري)</span></label><input id="i_cdate" type="date"><span class="by">إذا خرج المبلغ من الدرج أو البنك بعد تاريخ الفاتورة، مثلاً تعويض المشتري بعد الجرد</span></div>
       <div class="f"><label for="i_st">الدفع</label><select id="i_st"><option value="مدفوعة">مدفوعة الآن</option><option value="غير مدفوعة">آجلة (تُسدد لاحقاً)</option></select></div>
@@ -1680,7 +1698,10 @@ function bindInvoices(){
     $("#i_cdw").hidden = cr || $("#i_pay").value === "من العهدة"; $("#i_cdate").min = $("#i_date").value || "";
     $("#i_psw").hidden = cr || $("#i_pay").value !== "مقسّمة"; psHint(); };
   /* split payment: what is left to place */
-  const PS = [["كاش","#i_ps_c"],["مدى/بطاقة","#i_ps_m"],["تحويل بنكي","#i_ps_t"],["من العهدة","#i_ps_u"]];
+  const PSB = [["كاش","#i_ps_c"],["مدى/بطاقة","#i_ps_m"],["تحويل بنكي","#i_ps_t"]];
+  const PS = [...PSB, ...[...document.querySelectorAll("[data-psw]")].map(el => ["من العهدة", "#" + el.id, el.dataset.psw])];
+  /* the box of one split part: the custody part goes to its holder's box (an old part without a holder is the buyer's) */
+  const psVal = (pays, buyer, m, who) => r2((pays || []).filter(z => z.m === m && (m !== "من العهدة" || buyerKey(z.who || buyer || "") === buyerKey(who))).reduce((t, z) => t + n(z.a), 0)) || "";
   const psHint = () => { const h = $("#i_ps_h"); if (!h || $("#i_psw").hidden) return;
     const t = r2(n($("#i_bt").value) + n($("#i_vat").value)), s = r2(sumBy(PS, ([, q]) => n($(q).value))), d = r2(t - s);
     h.innerHTML = !t ? "اكتب مبلغ الفاتورة أولاً" : Math.abs(d) < 0.005 ? '<b style="color:#2E7D32">مطابق لإجمالي الفاتورة ✓</b>' : d > 0 ? `المتبقي: <b class="num">${fmt(d)}</b> من <span class="num">${fmt(t)}</span>` : `<b style="color:#C62828">الأجزاء أكثر من الإجمالي بـ <span class="num">${fmt(-d)}</span></b>`; };
@@ -1699,7 +1720,7 @@ function bindInvoices(){
     $("#fiTitle").textContent = "فاتورة جديدة"; $("#i_save").textContent = "إضافة الفاتورة"; $("#i_cancel").hidden = $("#i_del").hidden = true; disarm($("#i_del")); f.classList.remove("editing"); att.reset(); $("#i_suphint").textContent = ""; S.invSplit = null; S.invItems = null; PS.forEach(([, q]) => $(q).value = ""); itDraw(); poDraw(""); payVis(); pgUi(""); calc(); };
   S.loadInv = id => { const x = S.invoices.find(v => v.id === id); if (!x) return; S.editInv = id; S.cdAns = null; if ($("#i_cdask")) $("#i_cdask").hidden = true;
     $("#i_date").value = x.date||""; $("#i_no").value = x.no||""; $("#i_sup").value = x.supplier||""; ensureOpt($("#i_cat"), x.category); $("#i_cat").value = x.category||"";
-    $("#i_bt").value = has(x.beforeTax)?x.beforeTax:""; $("#i_vat").value = has(x.vat)?x.vat:""; if ($("#i_vatWrap")) $("#i_vatWrap").hidden = !vatReg() && !(n(x.vat) > 0); $("#i_pay").value = x.pay||"كاش"; PS.forEach(([m, q]) => { const p = (x.pays || []).find(z => z.m === m); $(q).value = p ? p.a : ""; }); $("#i_st").value = x.status||"مدفوعة"; $("#i_notes").value = x.notes||""; $("#i_buy").value = x.buyer||""; $("#i_cdate").value = x.cashDate||""; $("#i_qty").value = x.qty ?? ""; $("#i_unit").value = x.unit || ""; $("#i_prod").checked = isProd(x); S.prodTouched = true; S.invSplit = Array.isArray(x.lines) && x.lines.length ? x.lines.map(l => ({d:l.d || "", q: has(l.q) ? l.q : "", u:l.u || "", k: PG_BY[l.k] ? l.k : "food", a:n(l.a), ing:l.ing || ""})) : Array.isArray(x.split) && x.split.length > 1 ? x.split.map(l => ({k:l.k, a:n(l.amount), d:"", q:"", u:""})) : null; pgUi(x.pgroup || "");
+    $("#i_bt").value = has(x.beforeTax)?x.beforeTax:""; $("#i_vat").value = has(x.vat)?x.vat:""; if ($("#i_vatWrap")) $("#i_vatWrap").hidden = !vatReg() && !(n(x.vat) > 0); $("#i_pay").value = x.pay||"كاش"; PS.forEach(([m, q, who]) => { $(q).value = psVal(x.pays, x.buyer, m, who); }); $("#i_st").value = x.status||"مدفوعة"; $("#i_notes").value = x.notes||""; $("#i_buy").value = x.buyer||""; $("#i_cdate").value = x.cashDate||""; $("#i_qty").value = x.qty ?? ""; $("#i_unit").value = x.unit || ""; $("#i_prod").checked = isProd(x); S.prodTouched = true; S.invSplit = Array.isArray(x.lines) && x.lines.length ? x.lines.map(l => ({d:l.d || "", q: has(l.q) ? l.q : "", u:l.u || "", k: PG_BY[l.k] ? l.k : "food", a:n(l.a), ing:l.ing || ""})) : Array.isArray(x.split) && x.split.length > 1 ? x.split.map(l => ({k:l.k, a:n(l.amount), d:"", q:"", u:""})) : null; pgUi(x.pgroup || "");
     $("#fiTitle").textContent = "تعديل فاتورة"; $("#i_save").textContent = "حفظ التعديل"; $("#i_cancel").hidden = false; $("#i_del").hidden = !S.canWrite; disarm($("#i_del"));
     S.invItems = Array.isArray(x.items) && x.items.length ? x.items.map(l => ({ing:l.ing, q:l.q, a:l.a})) : null; itDraw(); poDraw(x.po || "");
     f.classList.add("editing"); att.load("invoices/" + id); supHint(); payVis(); calc(); f.scrollIntoView({behavior:"smooth",block:"start"}); };
@@ -1714,7 +1735,7 @@ function bindInvoices(){
     $("#i_bt").value = num(J.beforeTax); $("#i_vat").value = num(J.vat);
     if ($("#i_vatWrap") && n(J.vat) > 0) $("#i_vatWrap").hidden = false;
     if (J.qty) $("#i_qty").value = J.qty; if (J.unit) $("#i_unit").value = J.unit;
-    $("#i_st").value = J.status === "غير مدفوعة" ? "غير مدفوعة" : "مدفوعة"; if (PAY.includes(J.pay)) $("#i_pay").value = J.pay; PS.forEach(([m, q]) => { const p = (Array.isArray(J.pays) ? J.pays : []).find(z => z.m === m); $(q).value = p ? p.a : ""; });
+    $("#i_st").value = J.status === "غير مدفوعة" ? "غير مدفوعة" : "مدفوعة"; if (PAY.includes(J.pay)) $("#i_pay").value = J.pay; PS.forEach(([m, q, who]) => { $(q).value = psVal(Array.isArray(J.pays) ? J.pays : [], J.buyer, m, who); });
     $("#i_notes").value = J.notes || "";
     supHint(); if (J.category && cats.includes(J.category)) $("#i_cat").value = J.category;
     const tot = r2(n(J.beforeTax) + n(J.vat));
@@ -1759,10 +1780,10 @@ function bindInvoices(){
     data.po = $("#i_po") && $("#i_po").value ? $("#i_po").value : null;
     data.pays = null;
     if (data.pay === "مقسّمة" && data.status !== "غير مدفوعة"){
-      const P = PS.map(([m, q]) => ({m, a:r2(n($(q).value))})).filter(p => p.a > 0), t = r2(invTotal(data)), sm = r2(sumBy(P, p => p.a));
+      const P = PS.map(([m, q, who]) => ({m, a:r2(n($(q).value)), ...(who ? {who} : {})})).filter(p => p.a > 0), t = r2(invTotal(data)), sm = r2(sumBy(P, p => p.a));
       if (P.length < 2){ toast("الدفع المقسّم يحتاج مبلغين على الأقل (مثل كاش ومدى)، أو اختر طريقة دفع واحدة"); $("#i_ps_c").focus(); return; }
       if (Math.abs(sm - t) > 0.005){ toast(`مجموع الأجزاء ${fmt(sm)} لا يساوي إجمالي الفاتورة ${fmt(t)}`); $("#i_ps_c").focus(); return; }
-      if (P.some(p => p.m === "من العهدة") && !normName(data.buyer || "")){ toast("اكتب اسم المشتري (صاحب العهدة) ليُخصم جزء العهدة من عهدته"); $("#i_buy").focus(); return; }
+      if (P.some(p => p.m === "من العهدة" && !p.who) && !normName(data.buyer || "")){ toast("اكتب اسم المشتري (صاحب العهدة) ليُخصم جزء العهدة من عهدته"); $("#i_buy").focus(); return; }
       data.pays = P; }
     { const cd = $("#i_cdate").value;
       if (cd && data.status !== "غير مدفوعة" && data.pay !== "من العهدة"){
@@ -5203,6 +5224,15 @@ function openPgSettings(){
   };
 }
 
+/* the custody holders offered in a split payment: those with custody now, then the rest of the employees; the box shows each one's balance */
+function psHolders(extra){
+  const seen = new Set(), out = [], B = typeof custodyBalances === "function" ? custodyBalances() : [];
+  const add = (name, left) => { const k = buyerKey(name); if (!name || seen.has(k)) return; seen.add(k); out.push({name, left}); };
+  B.filter(b => b.left > 0.004).sort((a, b) => b.left - a.left).forEach(b => add(b.name, b.left));
+  (S.settings.employees || []).forEach(e => add(e, (B.find(b => b.name === e) || {}).left ?? null));
+  (extra || []).forEach(e => add(e, null));
+  return out;
+}
 /* ---------- PURCHASES BY BUYER ---------- */
 const buyerKey = v => String(v || "").replace(/\s+/g, "").replace(/[أإآ]/g, "ا").replace(/ة/g, "ه").replace(/ى/g, "ي").toLowerCase();
 function buyerNames(){
