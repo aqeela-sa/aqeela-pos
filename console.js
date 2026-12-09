@@ -65,10 +65,10 @@ const NAV = [
   { g: "reports", ic: "trend", t: "التقارير", items: [["sales", "المبيعات"], ["hours", "المبيعات بالساعة"], ["pays", "المدفوعات"], ["items", "تحليل القائمة"], ["disc", "الخصومات والإلغاءات"], ["shifts", "الورديات"]] },
   { id: "stock", ic: "bag", t: "المخزون" },
   { id: "menu", ic: "food", t: "قائمة المنتجات" },
-  { g: "admin", ic: "gear", t: "إدارة", items: [["staff", "الكاشيرون والرموز"], ["store", "الإيصال والإعدادات"], ["loyalty", "برنامج الولاء"], ["verify", "التحقق من إيصال"], ["account", "حسابي وكلمة المرور"]] },
+  { g: "admin", ic: "gear", t: "إدارة", items: [["staff", "الكاشيرون والرموز"], ["store", "الإيصال والإعدادات"], ["loyalty", "برنامج الولاء"], ["verify", "التحقق من إيصال"], ["viewers", "حسابات المتابعة"], ["account", "حسابي وكلمة المرور"]] },
 ];
-const TITLES = { compare: "المقارنة", dash: "الملخص", orders: "الطلبات", customers: "العملاء", sales: "تقرير المبيعات", hours: "المبيعات بالساعة", pays: "تقرير المدفوعات", items: "تحليل القائمة", disc: "الخصومات والإلغاءات", shifts: "الورديات", stock: "المخزون — التغليف", menu: "قائمة المنتجات والأسعار", staff: "الكاشيرون والرموز", store: "الإيصال والإعدادات", loyalty: "برنامج الولاء", verify: "التحقق من إيصال", account: "حسابي" };
-const PARENT = { sales: "التقارير", hours: "التقارير", pays: "التقارير", items: "التقارير", disc: "التقارير", shifts: "التقارير", staff: "إدارة", store: "إدارة", loyalty: "إدارة", verify: "إدارة", account: "إدارة" };
+const TITLES = { viewers: "حسابات المتابعة", compare: "المقارنة", dash: "الملخص", orders: "الطلبات", customers: "العملاء", sales: "تقرير المبيعات", hours: "المبيعات بالساعة", pays: "تقرير المدفوعات", items: "تحليل القائمة", disc: "الخصومات والإلغاءات", shifts: "الورديات", stock: "المخزون — التغليف", menu: "قائمة المنتجات والأسعار", staff: "الكاشيرون والرموز", store: "الإيصال والإعدادات", loyalty: "برنامج الولاء", verify: "التحقق من إيصال", account: "حسابي" };
+const PARENT = { viewers: "إدارة", sales: "التقارير", hours: "التقارير", pays: "التقارير", items: "التقارير", disc: "التقارير", shifts: "التقارير", staff: "إدارة", store: "إدارة", loyalty: "إدارة", verify: "إدارة", account: "إدارة" };
 
 export function mount(api, tab) {
   A = api; window.__cxUnmount = unmount;
@@ -79,13 +79,14 @@ export function mount(api, tab) {
   st.d = st.a = st.b = t; st.q = ""; st.pg = 0;
   const h = location.hash.match(/^#\/admin\/(\w+)/);
   st.page = tab || (h && TITLES[h[1]] ? h[1] : st.page);
+  if (!may(st.page)) st.page = (A.S.viewer?.pages || ["dash"])[0];
   root = document.getElementById("app");
   /* AQ ACC is one tap away from here: save its files on this device in the background, so it opens at once (acc/sw.js) */
   if (!window.__accWarm && "serviceWorker" in navigator) { window.__accWarm = 1;
     (window.requestIdleCallback || (f => setTimeout(f, 4000)))(() => { try { navigator.serviceWorker.register("acc/sw.js", { scope: "acc/" }).catch(() => {}); } catch {} }, { timeout: 10000 }); }
   root.innerHTML = `<div class="cx" id="cx">
     <aside class="cx-side"><div class="cx-logo"><img src="icons/logo.png" alt=""><b dir="ltr">Cashier AQ</b></div><nav class="cx-nav" id="cxnav"></nav>
-      <div class="cx-foot"><a class="cx-ni" href="acc/" target="_blank" rel="noopener" title="برنامج المحاسبة (نافذة جديدة)">${ic("chart")}<span>برنامج المحاسبة ↗</span></a><button class="cx-ni" data-act="pos">${ic("store")}<span>شاشة البيع</span></button></div></aside>
+      <div class="cx-foot"><a class="cx-ni" href="acc/" target="_blank" rel="noopener" title="برنامج المحاسبة (نافذة جديدة)">${ic("chart")}<span>برنامج المحاسبة ↗</span></a><button class="cx-ni" data-act="pos" ${viewer() ? 'style="display:none"' : ""}>${ic("store")}<span>شاشة البيع</span></button></div></aside>
     <div class="cx-scrim" data-act="nav"></div>
     <div class="cx-main"><header class="cx-top"><button class="cx-burger" data-act="nav" aria-label="القائمة">${ic("menu")}</button>
       <div class="cx-crumb" id="cxcrumb"></div><span class="cx-sp"></span>
@@ -104,12 +105,16 @@ function unmount() {
   clearInterval(idleT); ro?.disconnect(); closePop(); closeDrawer(); root?.removeEventListener("click", onClick); window.__cxUnmount = null;
   if (location.hash.startsWith("#/admin")) history.replaceState(null, "", location.pathname + location.search);
 }
-const userName = () => ACC.name || (A.S.user?.email ==="abuabraj@gmail.com" ? "عاطف" : (A.S.cashier?.name || "المدير"));
+/* a follow-up account (viewer) sees only the pages the owner gave it */
+const viewer = () => A.S.role === "viewer";
+const may = p => !viewer() || (A.S.viewer?.pages || []).includes(p);
+const userName = () => (viewer() ? A.S.viewer?.name : "") || ACC.name || (A.S.user?.email ==="abuabraj@gmail.com" ? "عاطف" : (A.S.cashier?.name || "المدير"));
 function net() { const n = $("#cxnet"); if (!n) return; n.classList.toggle("off", !navigator.onLine); n.querySelector("span").textContent = navigator.onLine ? "متصل" : "بدون إنترنت"; }
 function onHash() { const h = location.hash.match(/^#\/admin\/(\w+)/); if (h && TITLES[h[1]] && h[1] !== st.page) go(h[1], true); }
 const save = () => ls.set("st", { open: st.open, p: st.p, cmp: st.cmp, dtab: st.dtab, grp: st.grp, pgrp: st.pgrp, igrp: st.igrp, chart: st.chart, hrs: st.hrs, flt: { ...st.flt }, page: st.page, dkind: st.dkind, ra: st.ra, rb: st.rb, cmpS: st.cmpS, cmpB: st.cmpB });
 
 function go(page, noPush) {
+  if (!may(page)) page = (A.S.viewer?.pages || ["dash"])[0];
   closePop(); closeDrawer(); st.page = page; st.pg = 0; save();
   const hh = `#/admin/${page}`; if (location.hash !== hh) noPush ? history.replaceState(null, "", hh) : history.pushState(null, "", hh);
   root.querySelector("#cx").classList.remove("nav");
@@ -120,7 +125,8 @@ function go(page, noPush) {
   (PAGES[page] || PAGES.dash)();
 }
 function drawNav() {
-  $("#cxnav").innerHTML = NAV.map(n => n.g
+  const NV = viewer() ? NAV.map(n => n.g ? { ...n, items: n.items.filter(([k]) => may(k)) } : n).filter(n => n.g ? n.items.length : may(n.id)) : NAV;
+  $("#cxnav").innerHTML = NV.map(n => n.g
     ? `<div class="cx-grp ${st.open[n.g] ? "open" : ""}"><button class="cx-ni ${n.items.some(([k]) => k === st.page) ? "" : ""}" data-grp="${n.g}">${ic(n.ic)}<span>${n.t}</span>${ic("chev", "i chev")}</button>
        <div class="cx-sub">${n.items.map(([k, t]) => `<button class="cx-si ${st.page === k ? "on" : ""}" data-go="${k}">${t}</button>`).join("")}</div></div>`
     : `<button class="cx-ni ${st.page === n.id ? "on" : ""}" data-go="${n.id}">${ic(n.ic)}<span>${n.t}</span></button>`).join("");
@@ -133,18 +139,18 @@ function onClick(e) {
     if (on) requestAnimationFrame(() => { const el = document.querySelector(`[data-grp="${g}"]`)?.closest(".cx-grp"); el?.scrollIntoView({ block: "nearest", behavior: "smooth" }); }); return; }
   const a = b.dataset.act;
   if (a === "nav") return root.querySelector("#cx").classList.toggle("nav");
-  if (a === "pos") return exitToPos();
+  if (a === "pos") return viewer() ? null : exitToPos();
   if (a === "reload") { cache.clear(); b.classList.add("spin"); setTimeout(() => b.classList.remove("spin"), 700); return go(st.page, true); }
   if (a === "user") return userMenu(b);
 }
 function exitToPos() { unmount(); A.render(A.S.cashier ? (A.S.shift ? "pos" : "openshift") : "pin"); }
 function userMenu(anchor) {
   pop(anchor, `<div class="cx-menu"><div class="hd"><b>${esc(userName())}</b><small class="num">${esc(A.S.user?.email || "")}</small></div>
-    <button data-m="acct">${ic("gear")}حسابي وكلمة المرور</button><button data-m="pos">${ic("store")}شاشة البيع</button><button data-m="upd">${ic("refresh")}تحديث التطبيق <small class="num" style="margin-inline-start:auto;color:#A1A1AA">${A.VERSION}</small></button><button data-m="lang" data-noi18n>${ic("globe")}${window.aqLang && window.aqLang() === "en" ? "العربية" : "English"}</button><hr>
+    ${viewer() ? "" : `<button data-m="acct">${ic("gear")}حسابي وكلمة المرور</button><button data-m="pos">${ic("store")}شاشة البيع</button>`}<button data-m="upd">${ic("refresh")}تحديث التطبيق <small class="num" style="margin-inline-start:auto;color:#A1A1AA">${A.VERSION}</small></button><button data-m="lang" data-noi18n>${ic("globe")}${window.aqLang && window.aqLang() === "en" ? "العربية" : "English"}</button><hr>
     <button data-m="out" style="color:#C2261F">${ic("logout")}تسجيل الخروج</button></div>`, { align: "end" }, el => {
     el.querySelector("[data-m=lang]").onclick = () => { closePop(); window.aqSetLang && window.aqSetLang(window.aqLang() === "en" ? "ar" : "en"); };
-    el.querySelector("[data-m=acct]").onclick = () => { closePop(); go("account"); };
-    el.querySelector("[data-m=pos]").onclick = () => { closePop(); exitToPos(); };
+    if (!viewer()){ el.querySelector("[data-m=acct]").onclick = () => { closePop(); go("account"); };
+      el.querySelector("[data-m=pos]").onclick = () => { closePop(); exitToPos(); }; }
     el.querySelector("[data-m=upd]").onclick = async () => { closePop(); try { await (await navigator.serviceWorker?.getRegistration())?.update(); } catch {} location.reload(); };
     el.querySelector("[data-m=out]").onclick = () => { closePop(); if (A.S.shift) return A.toast("قفّل الوردية المفتوحة في هذا الجهاز أولاً", true); if (confirm("تسجيل الخروج من حساب المدير في هذا الجهاز؟")) { unmount(); A.signOut(); } };
   });
@@ -438,7 +444,7 @@ PAGES.dash = async () => {
   const R = dashRange(); st.cmp = false; st.cmpR = null;   /* comparing lives on its own page now */
   page(`<div class="cx-tabs">${[["gen", "عام"], ["kitchen", "المطبخ"], ["cash", "الكاشيرون"]].map(([k, l]) => `<button data-dt="${k}" class="${st.dtab === k ? "on" : ""}">${l}</button>`).join("")}</div>
     <div class="cx-ctl"><div class="cx-seg">${[["day", "يوم"], ["week", "أسبوع"], ["month", "شهر"], ["range", "مخصص"]].map(([k, l]) => `<button data-p="${k}" class="${st.p === k ? "on" : ""}">${l}</button>`).join("")}</div>
-      <button class="cx-btn" id="cxd">${ic("cal")}<span>${rLab(...R)}</span></button><button class="cx-btn" data-go="compare">${ic("compare")}مقارنة</button><span class="cx-sp"></span>${fltBtn()}</div>
+      <button class="cx-btn" id="cxd">${ic("cal")}<span>${rLab(...R)}</span></button>${may("compare") ? `<button class="cx-btn" data-go="compare">${ic("compare")}مقارنة</button>` : ""}<span class="cx-sp"></span>${fltBtn()}</div>
     ${fltChips()}${st.cmp && st.dtab === "gen" && nDays(R) !== nDays(prevRange(R)) ? `<p class="cx-note" data-noi18n>${lenNote(nDays(R), nDays(prevRange(R)))}</p>` : ""}<div id="dbody">${loadingCards()}</div>`, { h1: `${window.aqLang && window.aqLang() === "en" ? "Hello, " : "مرحباً، "}<span data-noi18n>${esc(userName())}</span>`, acts: expBtn() });
   bindExp();
   $$("[data-dt]").forEach(b => b.onclick = () => { st.dtab = b.dataset.dt; save(); PAGES.dash(); });
@@ -1152,6 +1158,46 @@ PAGES.menu = legacy(() => A.admMenu(), "الأصناف وأسعار المطعم
 PAGES.staff = legacy(() => A.admStaff(), "أسماء الكاشيرين ورموز الدخول ورمز المدير");
 PAGES.store = legacy(() => A.admStore(), "بيانات الإيصال والشعار وملاحظات الأصناف ورسالة واتساب واليوم التشغيلي");
 PAGES.verify = legacy(() => A.admVerify(), "تأكد من صحة أي إيصال برقم الطلب ورمز التحقق");
+
+/* ---------- حسابات المتابعة: موظفون يفتحون لوحة المدير بحسابهم للمتابعة فقط ----------
+   config.viewers[e-mail with «,» for «.»] = {name, pages[], off}. The account itself is made once in Firebase (Authentication ← Add user);
+   the same e-mail as AQ ACC works here too. Firestore lets them read orders, shifts, menu and settings — and write nothing. */
+PAGES.viewers = () => {
+  if (viewer()) return go("dash");
+  const V = A.S.config?.viewers || {}, rows = Object.entries(V).sort((a, b) => (a[1].name || "").localeCompare(b[1].name || ""));
+  const em = k => k.replace(/,/g, ".");
+  page(`<div class="cx-card"><div class="cx-tw"><table class="cx-t"><thead><tr><th>الاسم</th><th>البريد</th><th>الصفحات</th><th>الحالة</th><th></th></tr></thead><tbody>
+      ${rows.length ? rows.map(([k, v]) => `<tr><td><b>${esc(v.name || "")}</b></td><td class="num" dir="ltr">${esc(em(k))}</td><td>${(v.pages || []).map(p => esc((A.VIEW_PAGES.find(x => x[0] === p) || [p, p])[1])).join("، ")}</td>
+        <td>${v.off ? '<span class="cx-badge">موقوف</span>' : '<span class="cx-badge ok">نشط</span>'}</td><td><button class="cx-btn" data-ve="${esc(k)}">تعديل</button></td></tr>`).join("")
+        : `<tr><td colspan="5" class="cx-empty">لا توجد حسابات متابعة بعد</td></tr>`}</tbody></table></div></div>
+    <div class="cx-card" id="vf" style="margin-top:14px"></div>`,
+    { sub: "حساب يدخل به الموظف لوحة المدير للمتابعة فقط (لا يغيّر شيئاً، ولا يفتح شاشة البيع). أنشئ الحساب مرة واحدة في Firebase ← Authentication ← Add user، ثم أضفه هنا" });
+  const form = (k = "") => { const v = V[k] || { name: "", pages: ["dash", "customers", "shifts"], off: false };
+    $("#vf").innerHTML = `<h3 style="margin:0 0 10px">${k ? "تعديل حساب متابعة" : "إضافة حساب متابعة"}</h3>
+      <div class="cx-ctl" style="flex-wrap:wrap;gap:10px"><input class="cx-in" id="vn" placeholder="الاسم (مثال: هاشم)" value="${esc(v.name || "")}" style="width:200px">
+        <input class="cx-in" id="ve" type="email" dir="ltr" placeholder="البريد الإلكتروني" value="${esc(k ? em(k) : "")}" ${k ? "readonly" : ""} style="width:260px"></div>
+      <div style="display:flex;flex-wrap:wrap;gap:14px;margin:12px 0">${A.VIEW_PAGES.map(([p, t]) => `<label class="cx-ck"><input type="checkbox" data-vp="${p}" ${(v.pages || []).includes(p) ? "checked" : ""}> ${t}</label>`).join("")}</div>
+      <label class="cx-ck"><input type="checkbox" id="voff" ${v.off ? "checked" : ""}> إيقاف الحساب</label>
+      <div class="cx-ctl" style="margin-top:12px"><button class="cx-btn pri" id="vs">حفظ</button>${k ? `<button class="cx-btn" id="vd" style="color:#C2261F">حذف الحساب</button>` : ""}${k ? `<button class="cx-btn" id="vnew">+ حساب جديد</button>` : ""}</div>`;
+    $("#vs").onclick = async () => {
+      const name = $("#vn").value.trim(), key = A.viewerKey($("#ve").value), pages = $$("[data-vp]").filter(x => x.checked).map(x => x.dataset.vp);
+      if (!name) return A.toast("اكتب الاسم", true);
+      if (!/^[^@\s]+@[^@\s]+,[^@\s]+$/.test(key)) return A.toast("اكتب بريداً إلكترونياً صحيحاً", true);
+      if (!pages.length) return A.toast("اختر صفحة واحدة على الأقل", true);
+      if (key === A.viewerKey(A.S.user?.email) || key === A.viewerKey(A.deviceEmail)) return A.toast("هذا حساب المالك أو جهاز الكاشير", true);
+      const next = { ...V, [key]: { name, pages, off: $("#voff").checked, by: A.S.user?.email || "", at: Date.now() } };
+      try { await A.F.updateDoc(A.D("config", "main"), { viewers: next, updatedAt: Date.now() }); A.S.config = { ...A.S.config, viewers: next }; A.toast("تم الحفظ ✓"); PAGES.viewers(); }
+      catch (e) { console.error(e); A.toast("تعذّر الحفظ: " + (e.code || e.message), true); }
+    };
+    if ($("#vd")) $("#vd").onclick = async () => { if (!confirm("حذف حساب المتابعة «" + (v.name || "") + "»؟ لن يستطيع فتح لوحة المدير بعدها.")) return;
+      const next = { ...V }; delete next[k];
+      try { await A.F.updateDoc(A.D("config", "main"), { viewers: next, updatedAt: Date.now() }); A.S.config = { ...A.S.config, viewers: next }; A.toast("تم الحذف"); PAGES.viewers(); }
+      catch (e) { A.toast("تعذّر الحذف: " + (e.code || e.message), true); } };
+    if ($("#vnew")) $("#vnew").onclick = () => form("");
+  };
+  $$("[data-ve]").forEach(b => b.onclick = () => { form(b.dataset.ve); $("#vf").scrollIntoView({ behavior: "smooth", block: "start" }); });
+  form("");
+};
 
 /* ---------- حسابي: بيانات حساب المدير وكلمة المرور والأجهزة والقفل التلقائي ----------
    هو نفس حساب المالك في AQ ACC: الاسم والجوال والمسمى محفوظة في acc_users/{uid}، وتغيير كلمة المرور يسري على البرنامجين */

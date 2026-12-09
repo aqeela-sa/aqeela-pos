@@ -1351,5 +1351,20 @@ window.AQ_EN = {
 "بدون إنترنت: قد لا يكون السجل كاملاً": "Offline: the history may be incomplete",
 "(بدون إنترنت: قد لا يكون السجل كاملاً)": "(offline: the history may be incomplete)",
 "=طلب": "order",
-"طلب لم يستلمه العميل —": "an order the customer did not collect —"
+"طلب لم يستلمه العميل —": "an order the customer did not collect —",
+"حسابات المتابعة": "Follow-up accounts",
+"إضافة حساب متابعة": "Add a follow-up account",
+"تعديل حساب متابعة": "Edit follow-up account",
+"الاسم (مثال: هاشم)": "Name (e.g. Hashem)",
+"إيقاف الحساب": "Suspend the account",
+"حذف الحساب": "Delete the account",
+"+ حساب جديد": "+ New account",
+"لا توجد حسابات متابعة بعد": "No follow-up accounts yet",
+"موقوف": "Suspended",
+"الصفحات": "Pages",
+"اكتب الاسم": "Enter the name",
+"اكتب بريداً إلكترونياً صحيحاً": "Enter a valid e-mail",
+"اختر صفحة واحدة على الأقل": "Choose at least one page",
+"هذا حساب المالك أو جهاز الكاشير": "That is the owner's or the cashier device's account",
+"حساب يدخل به الموظف لوحة المدير للمتابعة فقط (لا يغيّر شيئاً، ولا يفتح شاشة البيع). أنشئ الحساب مرة واحدة في Firebase ← Authentication ← Add user، ثم أضفه هنا": "An account an employee uses to open the manager console to follow up only (changes nothing, never opens the sales screen). Create it once in Firebase ← Authentication ← Add user, then add it here"
 };

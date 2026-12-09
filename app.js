@@ -4,7 +4,7 @@
 import * as F from "./fb.js";
 import { firebaseConfig } from "./firebase-config.js";
 
-const VERSION = "2.18.5";
+const VERSION = "2.18.6";
 /* the screen language (per device): Arabic or English; the receipt and kitchen ticket stay Arabic */
 const isEn = () => !!(window.aqLang && window.aqLang() === "en");
 const langLink = id => `<button type="button" class="link" id="${id}" data-noi18n style="color:var(--mut);font-size:14px">${isEn() ? "العربية" : "English"}</button>`;
@@ -139,6 +139,14 @@ try { const bc = new BroadcastChannel("aq-pos"), me = rid(6);
   bc.postMessage({ t: "ping", id: me });
 } catch {}
 const isAdmin = () => S.role === "admin";
+/* a follow-up account of the manager console (config.viewers, kept under the e-mail with «,» for «.»): it sees only the pages
+   the owner gave it, changes nothing, and never opens the sales screen */
+const VIEW_PAGES = [["dash", "الملخص"], ["customers", "العملاء"], ["shifts", "الورديات"], ["sales", "تقرير المبيعات"], ["hours", "المبيعات بالساعة"], ["items", "تحليل القائمة"]];
+const viewerKey = e => String(e || "").trim().toLowerCase().replace(/\./g, ",");
+function viewerOf(cfg, email) { const v = cfg && cfg.viewers && cfg.viewers[viewerKey(email)];
+  const pages = v && !v.off && Array.isArray(v.pages) ? v.pages.filter(p => VIEW_PAGES.some(([k]) => k === p)) : [];
+  return pages.length ? { name: v.name || "", pages } : null; }
+const isViewer = () => S.role === "viewer";
 
 /* ---------- firebase ---------- */
 const app = F.initializeApp(firebaseConfig);
@@ -156,13 +164,17 @@ addEventListener("online", () => { S.online = true; drawTop(); kdsNet(); });
 addEventListener("keydown", e => { if (S.view === "pin" && !$("#ov") && $("#dots") && S.pinKey && !e.metaKey && !e.ctrlKey) S.pinKey(e.key); });
 addEventListener("offline", () => { S.online = false; drawTop(); kdsNet(); });
 
-F.onAuthStateChanged(auth, u => {
+F.onAuthStateChanged(auth, async u => {
   /* the same account signing in again (after a password change in «حسابي») keeps the open manager console as it is */
   if (u && S.user && u.uid === S.user.uid && S.view === "admin") { S.user = u; return; }
   S.unsub.forEach(f => f()); S.unsub = []; shiftSub?.(); shiftSub = null; shiftSubId = "";
   S.user = u; S.role = !u ? null : u.email === ADMIN_EMAIL ? "admin" : u.email === DEVICE_EMAIL ? "device" : "other";
   if (!u) return render("login");
-  if (S.role === "other") return render("login", "هذا الحساب غير مصرّح له بالكاشير.");
+  if (S.role === "other") {
+    /* not the owner nor the device: a follow-up account the owner added in «حسابات المتابعة»? */
+    try { const c = await F.getDoc(D("config", "main")); const v = viewerOf(c.exists() ? c.data() : null, u.email); if (v){ S.role = "viewer"; S.viewer = v; } } catch {}
+    if (S.role === "other") return render("login", "هذا الحساب غير مصرّح له بالكاشير.");
+  }
   S.configReady = S.menuReady = false; render("boot");
   if (S.shift) { shiftSubId = ""; setShift(S.shift); }
   S.unsub.push(F.onSnapshot(D("config", "main"), s => { S.config = s.exists() ? s.data() : null; S.configReady = true; migrate(); route(); loadLogo(); },
@@ -205,8 +217,9 @@ function migrate() {
 
 function route() {
   if (!S.configReady || !S.menuReady) return;
-  if (!S.config || !S.menu.length) return render(isAdmin() ? "setup" : "notready");
+  if (!S.config || (!S.menu.length && !isViewer())) return render(isAdmin() ? "setup" : "notready");
   if (S.view === "admin") return;
+  if (isViewer()) return openAdmin();
   /* the customer screen is its own light page (board.html), built to run on older TV browsers */
   if (S.board || location.hash.startsWith("#/board")) { ls.set("board", false); return location.replace("board.html"); }
   if (S.kds || location.hash.startsWith("#/kitchen")) return S.view === "kitchen" ? drawKdsBody() : render("kitchen");
@@ -2087,10 +2100,10 @@ function download(rows, name) {
   const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
   a.download = name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
 }
-const API = { S, F, D, C, VERSION, METHODS, TYPES, payParts, paidBy, hasM, mLabel, CATS, bizDay, addDays, ymd, dshRange, toast, download, render, orderCogs, packOf, itemCost, printJob, previewJob, printCanvas, drawShiftReport,
+const API = { S, F, D, C, VERSION, VIEW_PAGES, viewerKey, METHODS, TYPES, payParts, paidBy, hasM, mLabel, CATS, bizDay, addDays, ymd, dshRange, toast, download, render, orderCogs, packOf, itemCost, printJob, previewJob, printCanvas, drawShiftReport,
   auth, apiKey: firebaseConfig.apiKey, deviceEmail: DEVICE_EMAIL, signOut: () => F.signOut(auth), admStock: () => admStock(), admMenu: () => admMenu(), admStaff: () => admStaff(), admStore: () => admStore(), admVerify: () => admVerify(), loyCfg, loyCalc, LOY_DEF, loyRewardTxt };
 function openAdmin(tab) {
-  if (!isAdmin()) return; closeModal(); S.view = "admin";
+  if (!isAdmin() && !isViewer()) return; closeModal(); S.view = "admin";
   import(`./console.js?v=${VERSION}`).then(m => m.mount(API, typeof tab === "string" ? tab : null))
     .catch(e => { console.error(e); toast("تعذّر فتح لوحة المدير. تأكد من الاتصال ثم حاول", true); S.view = ""; render(S.cashier ? (S.shift ? "pos" : "openshift") : "pin"); });
 }

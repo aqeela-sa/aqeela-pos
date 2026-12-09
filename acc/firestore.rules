@@ -6,6 +6,9 @@ service cloud.firestore {
     function isAdmin() { return email() == 'abuabraj@gmail.com'; }
     function isCashier() { return email() == 'cashier@aqeela-pos.app'; }
     function isStaff() { return email() == 'aqeelah.shawqi@gmail.com'; }
+    // a follow-up account of the manager console (Cashier AQ ← إدارة ← حسابات المتابعة): reads the sales, changes nothing
+    function viewerOf() { return get(/databases/$(database)/documents/config/main).data.get('viewers', {}).get(email().lower().replace('[.]', ','), {}); }
+    function isViewer() { return request.auth != null && viewerOf().get('name', '') != '' && viewerOf().get('off', false) != true; }
     function settings() { return get(/databases/$(database)/documents/acc_settings/main).data; }
     // a team member the owner added (الإعدادات ← الفريق): {email, name, role, views, off}, kept under the e-mail with «,» for «.»
     function me() { return settings().get('team', {}).get(email().replace('[.]', ','), {}); }
@@ -24,18 +27,18 @@ service cloud.firestore {
 
     // ---------- Cashier AQ ----------
     match /config/{id} {
-      allow read: if isAdmin() || isCashier();
+      allow read: if isAdmin() || isCashier() || isViewer();
       allow write: if isAdmin();
     }
     match /menu/{id} {
-      allow read: if isAdmin() || isCashier() || isPartner() || may(['pos', 'platforms', 'kitchen', 'ops']);
+      allow read: if isAdmin() || isCashier() || isPartner() || isViewer() || may(['pos', 'platforms', 'kitchen', 'ops']);
       allow write: if isAdmin();
     }
     // the cashier device creates orders, and later may only pay, void, change the type or the preparation state:
     // what was sold, its amount, its day and its shift never change once saved. The one exception: an order not paid yet
     // (phone or driver, status open) may get items added while the customer is still to pay
     match /orders/{id} {
-      allow read: if isAdmin() || isCashier() || isPartner() || may(['pos', 'platforms', 'kitchen', 'ops']);
+      allow read: if isAdmin() || isCashier() || isPartner() || isViewer() || may(['pos', 'platforms', 'kitchen', 'ops']);
       allow create: if isAdmin() || isCashier();
       allow update: if isAdmin() || (isCashier() && same('day') && same('no') && same('shiftId') && same('test') && same('ts') && same('device')
                                      && ((same('total') && same('subtotal') && same('lines') && same('discount')) || resource.data.status == 'open'));
@@ -52,7 +55,7 @@ service cloud.firestore {
     }
     // a closed shift is final for the cashier device
     match /shifts/{id} {
-      allow read: if isAdmin() || isCashier() || isPartner() || may(['pos', 'platforms', 'kitchen', 'ops']);
+      allow read: if isAdmin() || isCashier() || isPartner() || isViewer() || may(['pos', 'platforms', 'kitchen', 'ops']);
       allow create: if isAdmin() || isCashier();
       allow update: if isAdmin() || (isCashier() && resource.data.status == 'open');
       allow delete: if isAdmin();
