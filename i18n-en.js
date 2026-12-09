@@ -1366,5 +1366,6 @@ window.AQ_EN = {
 "اكتب بريداً إلكترونياً صحيحاً": "Enter a valid e-mail",
 "اختر صفحة واحدة على الأقل": "Choose at least one page",
 "هذا حساب المالك أو جهاز الكاشير": "That is the owner's or the cashier device's account",
-"حساب يدخل به الموظف لوحة المدير للمتابعة فقط (لا يغيّر شيئاً، ولا يفتح شاشة البيع). أنشئ الحساب مرة واحدة في Firebase ← Authentication ← Add user، ثم أضفه هنا": "An account an employee uses to open the manager console to follow up only (changes nothing, never opens the sales screen). Create it once in Firebase ← Authentication ← Add user, then add it here"
+"حساب يدخل به الموظف لوحة المدير للمتابعة فقط (لا يغيّر شيئاً، ولا يفتح شاشة البيع). أنشئ الحساب مرة واحدة في Firebase ← Authentication ← Add user، ثم أضفه هنا": "An account an employee uses to open the manager console to follow up only (changes nothing, never opens the sales screen). Create it once in Firebase ← Authentication ← Add user, then add it here",
+"الطلب محفوظ بدون جوال العميل، فلا تظهر أختامه": "The order was saved without the customer's mobile, so no stamps show"
 };
