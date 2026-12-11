@@ -221,6 +221,7 @@ body{background:var(--page)}
 .cp-r.due{background:var(--ink);color:#fff}.cp-r.due b{color:#fff;font-size:32px}
 .cp-r b.typed{color:var(--ink)}
 .cp-pad{display:grid;gap:10px}
+.cp-cust:empty{display:none}.cp-cust>.cus:first-child,.cp-cust>.loy:first-child{margin-top:0}
 .quick{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:0}
 .quick button{min-height:52px;border-radius:12px;background:#fff;border:1px solid #D4D4DA;font-size:19px;font-weight:700}
 .quick button.ex{font-size:15px;background:#E8F6EC;border-color:#86C99E;color:#15803D}
@@ -397,7 +398,13 @@ body{background:var(--page)}
 .ph-row .ph-f{margin:0}
 .ph-f.nm input{text-align:start;letter-spacing:0;font-size:16px}
 .paycard .ph-row{max-width:520px;margin:14px auto 0}
-.cashpay .ph-row{grid-template-columns:1fr}
+.cashpay .ph-row{grid-template-columns:1fr 1fr}
+/* الدفع كاش: كل شيء في شاشة واحدة بلا نزول — الجوال والولاء يميناً، وسجل العميل والتقسيم تحت لوحة الأرقام */
+.cashpay .cp-pad{gap:8px}
+.cashpay .quick button{min-height:44px}
+.cashpay .kp button{min-height:50px}
+.cashpay .cp-sum .loy{padding:8px 12px;margin-top:8px}.cashpay .cp-sum .loy:first-child{margin-top:0}
+.cashpay .cp-sum .loy small{flex-basis:auto}
 @media (max-width:560px){.ph-row{grid-template-columns:1fr}}
 /* الشعار في شاشات الدخول */
 .brand .logo img{width:100%;height:100%;object-fit:cover;display:block}
