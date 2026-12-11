@@ -1339,6 +1339,8 @@ window.AQ_EN = {
 "عميل جديد": "New customer",
 "— أول طلب له": "— first order",
 "عميل دائم": "Regular customer",
+"عميل متكرر": "Returning customer",
+"إجمالي ما دفعه": "Total paid",
 "=عميل": "Customer",
 "=السجل": "History",
 "إجمالي المشتريات": "Total spent",

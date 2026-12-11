@@ -4,7 +4,7 @@
 import * as F from "./fb.js";
 import { firebaseConfig } from "./firebase-config.js";
 
-const VERSION = "2.18.7";
+const VERSION = "2.18.8";
 /* the screen language (per device): Arabic or English; the receipt and kitchen ticket stay Arabic */
 const isEn = () => !!(window.aqLang && window.aqLang() === "en");
 const langLink = id => `<button type="button" class="link" id="${id}" data-noi18n style="color:var(--mut);font-size:14px">${isEn() ? "العربية" : "English"}</button>`;
@@ -821,9 +821,12 @@ function custHtml(r) {
   const warn = ns ? `<div class="cus warn">${ic("close")}<span><b>تنبيه:</b> ${ns === 1 ? "طلب لم يستلمه العميل —" : `<span class="num">${ns}</span> طلبات لم يستلمها العميل — آخرها`} <span class="num">${dmy(k.noshow[0].day || "")}</span>${k.noshow[0].void?.reason ? ` (${esc(k.noshow[0].void.reason)})` : ""}</span></div>` : "";
   if (!k.n) return (ns ? warn : `<div class="cus new">${ic("person")}<span><b>عميل جديد</b> — أول طلب له${r.cache ? " <small>(بدون إنترنت: قد لا يكون السجل كاملاً)</small>" : ""}</span></div>`);
   const lines = o => (o.lines || []).slice(0, 3).map(l => `<span class="num">${l.qty}</span>× ${esc(l.name)}${l.mods && l.mods.length ? " + " + l.mods.map(m => esc(m.name)).join(" + ") : ""}`).join("، ") + ((o.lines || []).length > 3 ? "…" : "");
-  return warn + `<details class="cus"><summary>${ic("person")}<span><b>${k.n >= 5 ? "عميل دائم" : "عميل"}${k.name ? ` · ${esc(k.name)}` : ""}</b> · <span class="num">${k.n}</span> ${k.n === 1 ? "طلب" : "طلبات"} · آخر طلب ${agoTxt(k.last.ts || 0)} · إجمالي المشتريات <span class="num">${m2(k.total)}</span> ر.س</span><em>السجل</em></summary>
+  /* فئة العميل: VIP بإجمالي مشترياته، ثم دائم (5 طلبات فأكثر)، ثم متكرر (2–4)، ثم عميل (طلب واحد سابق) */
+  const vip = +(S.config?.custVip) || 500, tier = k.total >= vip ? ["vip", "VIP"] : k.n >= 5 ? ["reg", "عميل دائم"] : k.n >= 2 ? ["rep", "عميل متكرر"] : ["one", "عميل"];
+  return warn + `<details class="cus cus-${tier[0]}"><summary><span class="cus-h"><span class="cus-t">${ic(tier[0] === "vip" ? "star" : "person")}${tier[1]}</span>${k.name ? `<b class="cus-n">${esc(k.name)}</b>` : ""}<em>السجل</em></span>
+      <span class="cus-s"><span><small>الطلبات</small><b class="num">${k.n}</b></span><span><small>إجمالي ما دفعه</small><b><span class="num">${m2(k.total)}</span> <i>ر.س</i></b></span><span><small>آخر طلب</small><b class="cus-a">${agoTxt(k.last.ts || 0)}</b></span></span></summary>
     <div class="cus-b">
-      <div class="cus-k"><div><small>عدد الطلبات</small><b class="num">${k.n}</b></div><div><small>إجمالي المشتريات</small><b class="num">${m2(k.total)}</b></div><div><small>متوسط الطلب</small><b class="num">${m2(k.avg)}</b></div>
+      <div class="cus-k"><div><small>متوسط الطلب</small><b class="num">${m2(k.avg)}</b></div>
         <div><small>أول طلب</small><b class="num">${dmy(k.first.day || "")}</b></div><div><small>آخر طلب</small><b class="num">${dmy(k.last.day || "")}</b></div></div>
       ${k.fav.length ? `<div class="cus-f"><small>يطلب غالباً</small>${k.fav.map(([nm, q]) => `<span>${esc(nm)} <b class="num">×${q}</b></span>`).join("")}</div>` : ""}
       <div class="cus-l"><small>آخر الطلبات</small>${k.paid.slice(0, 5).map(o => `<div><span class="num">${dmy(o.day || "")}</span><span>${tName(o.type)}</span><span class="it">${lines(o)}</span><b class="num">${m2(+o.total || 0)}</b></div>`).join("")}</div>
