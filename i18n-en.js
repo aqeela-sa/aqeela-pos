@@ -1369,5 +1369,19 @@ window.AQ_EN = {
 "اختر صفحة واحدة على الأقل": "Choose at least one page",
 "هذا حساب المالك أو جهاز الكاشير": "That is the owner's or the cashier device's account",
 "حساب يدخل به الموظف لوحة المدير للمتابعة فقط (لا يغيّر شيئاً، ولا يفتح شاشة البيع). أنشئ الحساب مرة واحدة في Firebase ← Authentication ← Add user، ثم أضفه هنا": "An account an employee uses to open the manager console to follow up only (changes nothing, never opens the sales screen). Create it once in Firebase ← Authentication ← Add user, then add it here",
-"الطلب محفوظ بدون جوال العميل، فلا تظهر أختامه": "The order was saved without the customer's mobile, so no stamps show"
+"الطلب محفوظ بدون جوال العميل، فلا تظهر أختامه": "The order was saved without the customer's mobile, so no stamps show",
+"على هذا الطلب": "on this order",
+"نبّه العميل الآن، ثم اختر ما يريده:": "Tell the customer now, then choose what they want:",
+"العميل يؤجّلها": "Customer keeps it for later",
+"الرقم خطأ؟ عدّل الجوال": "Wrong number? Edit the mobile",
+"أجّلها العميل": "kept for later",
+"لحظة: جارٍ التحقق من أختام العميل…": "One moment: checking the customer's stamps…",
+"للعميل مكافأة جاهزة: اختر «استخدم المكافأة» أو «العميل يؤجّلها»": "The customer has a reward ready: choose “Use reward” or “Customer keeps it for later”",
+"تأجيل مكافأة الولاء": "Loyalty rewards kept for later",
+"عملاء أجّلوا": "Customers who kept it",
+"أكثر كاشير أجّل": "Cashier with most",
+"مبلغ الطلب": "Order amount",
+"أجّلها": "Kept by",
+"لم يؤجّل أي عميل مكافأته في هذه الفترة": "No customer kept a reward for later in this period",
+"عند اكتمال الأختام يظهر للكاشير تنبيه كبير لا يُكمَل الدفع قبل أن يختار «استخدم المكافأة» (يُطبَّق الخصم دون رمز المدير وتُخصم الأختام) أو «العميل يؤجّلها» (تبقى المكافأة للعميل، ويُسجَّل التأجيل باسم الكاشير في «الخصومات والإلغاءات»)": "When the stamps are complete the cashier gets a large alert and can't finish the payment before choosing “Use reward” (the discount applies without the manager code and the stamps are used up) or “Customer keeps it for later” (the reward stays, and the choice is logged under the cashier's name in Discounts & voids)"
 };

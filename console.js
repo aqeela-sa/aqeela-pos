@@ -936,22 +936,23 @@ function itemsCsv(L) { const { V } = itemsAgg(L.filter(o => !o.test)); if (!V.le
 /* ---------- الخصومات والإلغاءات ---------- */
 PAGES.disc = async () => {
   const [rb, rbind] = rangeBtn(PAGES.disc);
-  page(`<div class="cx-tabs">${[["disc", "الخصومات"], ["void", "الإلغاءات"], ["type", "تغيير نوع الطلب"]].map(([k, l]) => `<button data-k="${k}" class="${st.dkind === k ? "on" : ""}">${l}</button>`).join("")}</div>
+  page(`<div class="cx-tabs">${[["disc", "الخصومات"], ["void", "الإلغاءات"], ["type", "تغيير نوع الطلب"], ["defer", "تأجيل مكافأة الولاء"]].map(([k, l]) => `<button data-k="${k}" class="${st.dkind === k ? "on" : ""}">${l}</button>`).join("")}</div>
     <div class="cx-ctl">${rb}<span class="cx-sp"></span>${fltBtn()}</div>${fltChips()}<div id="xb">${loadingTable()}</div>`, { sub: "كل عملية تمت برمز المدير مع سببها، للمتابعة ومنع التلاعب", acts: expBtn() });
   rbind(); bindExp(); $$("[data-k]").forEach(b => b.onclick = () => { st.dkind = b.dataset.k; save(); PAGES.disc(); });
   let all; try { all = await load(st.a, st.b); bindFlt(PAGES.disc, all.map(o => o.cashierName)); } catch (e) { $("#xb").innerHTML = errBox(e); return; }
   const L = applyF(all), net = L.filter(isOk).reduce((s, o) => s + o.total, 0), k = st.dkind; EXP = [];
-  const R = k === "disc" ? L.filter(o => o.discount && isOk(o)) : k === "void" ? L.filter(o => isVoid(o)) : L.filter(o => o.typeChanges?.length);
+  const R = k === "disc" ? L.filter(o => o.discount && isOk(o)) : k === "void" ? L.filter(o => isVoid(o)) : k === "defer" ? L.filter(o => o.loyDefer && isOk(o)) : L.filter(o => o.typeChanges?.length);
   const amt = o => k === "disc" ? o.discount.amount : o.total, sum = R.reduce((s, o) => s + amt(o), 0);
   const reasons = {}; R.forEach(o => { const r = (k === "disc" ? o.discount?.reason : o.void?.reason) || "—"; reasons[r] = (reasons[r] || 0) + 1; });
   const topR = Object.entries(reasons).sort((a, b) => b[1] - a[1])[0];
-  $("#xb").innerHTML = `<div class="cx-stats"><div class="cx-st"><span>عدد العمليات</span><b class="num">${ni(R.length)}</b></div>${k !== "type" ? `<div class="cx-st"><span>المبلغ</span><b class="num">${nf(sum)}</b><small>${net ? pct(sum / net * 100) + " من صافي المبيعات" : ""}</small></div>
+  $("#xb").innerHTML = `<div class="cx-stats"><div class="cx-st"><span>عدد العمليات</span><b class="num">${ni(R.length)}</b></div>${k === "defer" ? `<div class="cx-st"><span>عملاء أجّلوا</span><b class="num">${ni(new Set(R.map(o => o.phone)).size)}</b></div><div class="cx-st"><span>أكثر كاشير أجّل</span><b style="font-size:17px">${(() => { const m = {}; R.forEach(o => { const n = o.loyDefer.by || "—"; m[n] = (m[n] || 0) + 1; }); const t = Object.entries(m).sort((a, b) => b[1] - a[1])[0]; return t ? esc(t[0]) + ` <small class="num" style="font-size:13px;color:#71717A">(${t[1]})</small>` : "—"; })()}</b></div>` : ""}${k !== "type" && k !== "defer" ? `<div class="cx-st"><span>المبلغ</span><b class="num">${nf(sum)}</b><small>${net ? pct(sum / net * 100) + " من صافي المبيعات" : ""}</small></div>
     <div class="cx-st"><span>أكثر سبب</span><b style="font-size:17px">${topR ? esc(topR[0]) : "—"}</b><small>${topR ? topR[1] + " مرة" : ""}</small></div>` : ""}</div><div class="cx-tcard"><div id="xtb"></div></div>`;
   const base = [{ k: "no", t: "الطلب", f: o => `<b class="num">${(o.no ?? "")}</b>` }, { k: "day", t: "اليوم", f: o => `<span class="num">${o.day}</span>` }, { k: "ts", t: "الوقت", f: o => `<span class="tm">${tm(k === "void" ? o.void.at : o.ts)}</span>` }, { k: "cashierName", t: "الكاشير" }];
   const cols = k === "disc" ? [...base, { k: "subtotal", t: "قبل الخصم", num: 1, f: o => `<span class="num">${nf(o.subtotal)}</span>` }, { k: "amt", t: "الخصم", num: 1, sv: amt, f: o => `<b class="num" style="color:#B45309">${nf(o.discount.amount)}</b>${o.discount.kind === "pct" ? ` <small style="color:#71717A">(${o.discount.value}%)</small>` : ""}` }, { k: "total", t: "بعد الخصم", num: 1, f: o => `<span class="num">${nf(o.total)}</span>` }, { k: "reason", t: "السبب", sv: o => o.discount.reason, cls: "wrap", f: o => esc(o.discount.reason) }]
     : k === "void" ? [...base, { k: "method", t: "الدفع", f: o => mName(o) }, { k: "total", t: "المبلغ", num: 1, f: o => `<b class="num" style="color:#C2261F">${nf(o.total)}</b>` }, { k: "reason", t: "السبب", sv: o => o.void?.reason, cls: "wrap", f: o => esc(o.void?.reason) }, { k: "by", t: "ألغاه", sv: o => o.void?.cashierName, f: o => esc(o.void?.cashierName || "") + ` <small style="color:#71717A">بموافقة المدير</small>` }]
+    : k === "defer" ? [...base, { k: "phone", t: "الجوال", f: o => `<span class="num">${esc(o.phone || "")}</span>` }, { k: "name", t: "العميل", f: o => esc(o.name || "") }, { k: "total", t: "مبلغ الطلب", num: 1, f: o => `<span class="num">${nf(o.total)}</span>` }, { k: "by", t: "أجّلها", sv: o => o.loyDefer.by, f: o => esc(o.loyDefer.by || "") }]
     : [...base, { k: "chg", t: "التغيير", sv: o => o.typeChanges.length, f: o => o.typeChanges.map(c => `${A.TYPES.find(t => t[0] === c.from)?.[1]} ← ${A.TYPES.find(t => t[0] === c.to)?.[1]}`).join("، ") }, { k: "by", t: "بواسطة", sv: o => o.typeChanges.at(-1).by, f: o => esc(o.typeChanges.at(-1).by) }, { k: "total", t: "المبلغ", num: 1, f: o => `<span class="num">${nf(o.total)}</span>` }];
-  table("#xtb", "disc" + k, cols, R.sort((a, b) => b.ts - a.ts), { onRow: orderDrawer, foot: k === "type" ? null : { no: "المجموع", [k === "disc" ? "amt" : "total"]: nf(sum) }, empty: k === "disc" ? "لا توجد خصومات في هذه الفترة" : k === "void" ? "لا توجد إلغاءات في هذه الفترة" : "لا توجد تغييرات" });
+  table("#xtb", "disc" + k, cols, R.sort((a, b) => b.ts - a.ts), { onRow: orderDrawer, foot: k === "type" || k === "defer" ? null : { no: "المجموع", [k === "disc" ? "amt" : "total"]: nf(sum) }, empty: k === "disc" ? "لا توجد خصومات في هذه الفترة" : k === "void" ? "لا توجد إلغاءات في هذه الفترة" : k === "defer" ? "لم يؤجّل أي عميل مكافأته في هذه الفترة" : "لا توجد تغييرات" });
 };
 
 /* ---------- الورديات ---------- */
@@ -1080,7 +1081,7 @@ PAGES.loyalty = async () => {
     <div class="cx-card cx-af"><h3>كيف يعمل</h3><ul class="cx-hint" style="padding-inline-start:18px;margin:0">
       <li>يكتب الكاشير جوال العميل في شاشة الدفع، فتظهر أختامه فوراً.</li>
       <li>كل طلب مدفوع برقم الجوال يضيف ختماً، ما عدا طلبات لوكيت وهنقرستيشن والطلبات الأقل من الحد الأدنى.</li>
-      <li>عند اكتمال الأختام يظهر للكاشير زر «استخدم المكافأة»، فيُطبَّق الخصم دون رمز المدير وتُخصم الأختام.</li>
+      <li>عند اكتمال الأختام يظهر للكاشير تنبيه كبير لا يُكمَل الدفع قبل أن يختار «استخدم المكافأة» (يُطبَّق الخصم دون رمز المدير وتُخصم الأختام) أو «العميل يؤجّلها» (تبقى المكافأة للعميل، ويُسجَّل التأجيل باسم الكاشير في «الخصومات والإلغاءات»).</li>
       <li>تُطبع بطاقة الأختام في إيصال العميل، وتظهر في صفحة العملاء.</li>
       <li>الأختام تُحسب من طلبات العميل المحفوظة نفسها، فلا يمكن تعديلها يدوياً ولا تختلف بين الأجهزة.</li></ul></div></div>
     <div id="lys">${loadingTable()}</div>`, { sub: "بطاقة أختام رقمية برقم جوال العميل: كل عدد من الطلبات يعطيه مكافأة" });
