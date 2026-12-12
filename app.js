@@ -4,7 +4,7 @@
 import * as F from "./fb.js";
 import { firebaseConfig } from "./firebase-config.js";
 
-const VERSION = "2.19.0";
+const VERSION = "2.19.1";
 /* the screen language (per device): Arabic or English; the receipt and kitchen ticket stay Arabic */
 const isEn = () => !!(window.aqLang && window.aqLang() === "en");
 const langLink = id => `<button type="button" class="link" id="${id}" data-noi18n style="color:var(--mut);font-size:14px">${isEn() ? "العربية" : "English"}</button>`;
@@ -753,22 +753,24 @@ function loyGateShow(g, k, c, onUse, onDefer) {
     <div class="lg-amt">${loyRewardTxt(c)} على هذا الطلب</div>
     <p>نبّه العميل الآن، ثم اختر ما يريده:</p>
     <div class="lg-b"><button class="btn lg-use" id="lguse">${ic("gift")}استخدم المكافأة</button><button class="btn ghost lg-def" id="lgdef">العميل يؤجّلها</button></div>
-    ${g.phone ? `<button class="lg-fix" id="lgfix">الرقم خطأ؟ عدّل الجوال</button>` : ""}</div>`;
+    ${g.phone ? `<button class="lg-fix" id="lgfix">الرقم خطأ؟ عدّل الجوال</button>` : g.back ? `<button class="lg-fix" id="lgback">رجوع</button>` : ""}</div>`;
   ov.append(el);
   $("#lguse").onclick = () => { $("#lguse").disabled = true; LG = null; onUse(); };
   $("#lgdef").onclick = () => { LG = null; onDefer({ at: Date.now(), by: S.cashier.name, byId: S.cashier.id, phone: g.phone || g.dphone, rewards: k.rewards }); };
-  const fx = $("#lgfix"); if (fx) fx.onclick = () => { loyGateHide(); const i = $("#pph"); if (i) { i.focus(); i.select?.(); } };
+  const fx = $("#lgfix"); if (fx) fx.onclick = () => { loyGateHide(); const i = $(g.inp || "#pph"); if (i) { i.focus(); i.select?.(); } };
+  const bk = $("#lgback"); if (bk) bk.onclick = () => { LG = null; g.back(); };
 }
-/* يُستدعى قبل «تأكيد الدفع» و«تقسيم الدفع»: true = أوقف الدفع (التنبيه قائم أو التحقق لم ينته) */
+/* يُستدعى قبل «تأكيد الدفع» و«تقسيم الدفع» و«إرسال للمطبخ»: true = أوقف (التنبيه قائم أو التحقق لم ينته) */
 function loyGateBlock() {
-  const p = normPhone($("#pph")?.value?.trim() || "");
+  const p = normPhone(($("#pph") || $("#kph"))?.value?.trim() || "");
   if (LGP && LGP === p) { toast("لحظة: جارٍ التحقق من أختام العميل…"); return true; }
   if (!LG) return false;
   if (LG.ord ? (PT && PT.id === LG.ord) : LG.phone === p) { if (LG.pending) { toast("لحظة: جارٍ التحقق من أختام العميل…"); return true; } if (!$("#loygate")) LG.reshow?.(); toast("للعميل مكافأة جاهزة: اختر «استخدم المكافأة» أو «العميل يؤجّلها»", true); return true; }
   return false;
 }
-function loyBind(method) {
-  const box = $("#ploy"), inp = $("#pph"); if (!box || !inp) return;
+/* opt: inp/nm حقلا الجوال والاسم، redraw إعادة رسم الشاشة بعد الاختيار (شاشة الدفع، أو «إرسال للمطبخ» لطلب الاتصال) */
+function loyBind(method, opt = {}) {
+  const box = $("#ploy"), inp = $(opt.inp || "#pph"), nmSel = opt.nm || "#pnm", redraw = opt.redraw || (() => openPay(method)); if (!box || !inp) return;
   let tok = 0, tmr = null;
   const show = async () => {
     const d = normPhone(inp.value.trim()), my = ++tok, c = loyCfg(), cur = S.cart.discount;
@@ -787,38 +789,39 @@ function loyBind(method) {
       ${k.rewards && !r.cache ? `<div class="loy gift">${ic("gift")}<span><b>للعميل مكافأة جاهزة${k.rewards > 1 ? ` (<span class="num">${k.rewards}</span>)` : ""}:</b> ${loyRewardTxt(c)}${deferred ? ` <small class="lg-dn">أجّلها العميل</small>` : ""}</span><button class="btn sm" id="loyuse">استخدم المكافأة</button></div>` : ""}`;
     const use = () => {
       if (cur && !isLoyDisc(cur) && !confirm("على الطلب خصم آخر. استبداله بمكافأة الولاء؟")) return;
-      S.cart.phone = d; S.cart.name = ($("#pnm")?.value || "").trim(); S.cart.loyDefer = null;
+      S.cart.phone = d; S.cart.name = ($(nmSel)?.value || "").trim(); S.cart.loyDefer = null;
       S.cart.discount = { kind: c.kind === "pct" ? "pct" : "amt", value: +c.value, reason: "مكافأة الولاء", by: "loyalty", phone: d, at: Date.now() };
-      drawCart(); openPay(method); };
+      drawCart(); redraw(); };
     const u = $("#loyuse"); if (u) u.onclick = use;
     if (k.rewards && !r.cache && !deferred) {
-      const g = { phone: d }; g.reshow = () => loyGateShow(g, k, c, use, def);
-      const def = x => { S.cart.loyDefer = x; S.cart.phone = d; S.cart.name = ($("#pnm")?.value || "").trim(); openPay(method); };
+      const g = { phone: d, inp: opt.inp }; g.reshow = () => loyGateShow(g, k, c, use, def);
+      const def = x => { S.cart.loyDefer = x; S.cart.phone = d; S.cart.name = ($(nmSel)?.value || "").trim(); redraw(); };
       loyGateShow(g, k, c, use, def);
     }
   };
-  const bindX = () => { const x = $("#loyx"); if (x) x.onclick = () => { S.cart.discount = null; drawCart(); openPay(method); }; };
+  const bindX = () => { const x = $("#loyx"); if (x) x.onclick = () => { S.cart.phone = normPhone(inp.value.trim()); S.cart.name = ($(nmSel)?.value || "").trim(); S.cart.discount = null; drawCart(); redraw(); }; };
   inp.addEventListener("input", () => { clearTimeout(tmr); tmr = setTimeout(show, 350); });
   show();
 }
 /* مربع الولاء عند استلام طلب محفوظ «بانتظار الدفع» (اتصال أو مندوب): أختام العميل من الجوال المسجّل على الطلب،
    وزر «استخدم المكافأة» يحفظ الخصم على نفس الطلب (المبلغ الجديد يظهر فوراً في شاشة الدفع). طلب بلا جوال لا تُطبَّق عليه مكافأة */
 const loyOpenOk = (ord, method) => !!ord && ord.status === "open" && loyCfg().on && !isAgg(method) && !isAgg(PTT || ord.type);
-function loyOpenSet(ord, disc, method) {
+function loyOpenSet(ord, disc, method, redraw) {
   const st = r2(+ord.subtotal || (ord.lines || []).reduce((t, l) => t + (+l.total || 0), 0));
   const da = disc ? Math.min(st, r2(disc.kind === "pct" ? st * disc.value / 100 : disc.value)) : 0, to = r2(st - da), now = Date.now();
   const u = { subtotal: st, discount: disc ? { ...disc, amount: da } : null, total: to,
     edits: [...(ord.edits || []), { at: now, by: S.cashier.name, from: ord.total, to, loy: disc ? "use" : "cancel" }] };
   Object.assign(ord, u); keepLocal(ord);
   fire(F.updateDoc(D("orders", ord.id), u), "مكافأة الولاء"); drawTop();
-  openPay(method, ord);
+  if (redraw) redraw(); else openPay(method, ord);
 }
-function loyOpenBind(method, ord) {
+/* redraw: إعادة رسم الشاشة بعد الاختيار (شاشة الدفع افتراضياً، أو شاشة «استلام الطلب»). back: زر «رجوع» في التنبيه */
+function loyOpenBind(method, ord, redraw, back) {
   const box = $("#ploy"); if (!box) return;
-  const d = normPhone(ord.phone || ""), c = loyCfg(), cur = ord.discount;
+  const d = normPhone(ord.phone || ""), c = loyCfg(), cur = ord.discount, rd = redraw || (() => openPay(method, ord));
   if (isLoyDisc(cur)) {
     box.innerHTML = `<div class="loy ok">${ic("gift")}<span><b>مكافأة الولاء مطبّقة</b> — ${loyRewardTxt(c)}</span><button class="btn ghost sm" id="loyx">إلغاء</button></div>`;
-    const x = $("#loyx"); if (x) x.onclick = () => { x.disabled = true; loyOpenSet(ord, null, method); };
+    const x = $("#loyx"); if (x) x.onclick = () => { x.disabled = true; loyOpenSet(ord, null, method, rd); };
     return;
   }
   if (!/^05\d{8}$/.test(d)) { box.innerHTML = `<div class="loy hint">${ic("star")}الطلب محفوظ بدون جوال العميل، فلا تظهر أختامه</div>`; return; }
@@ -835,11 +838,11 @@ function loyOpenBind(method, ord) {
     const use = () => {
       if (cur && !confirm("على الطلب خصم آخر. استبداله بمكافأة الولاء؟")) return;
       const u = $("#loyuse"); if (u) u.disabled = true; delete ord.loyDefer;
-      loyOpenSet(ord, { kind: c.kind === "pct" ? "pct" : "amt", value: +c.value, reason: "مكافأة الولاء", by: "loyalty", phone: d, at: Date.now() }, method);
+      loyOpenSet(ord, { kind: c.kind === "pct" ? "pct" : "amt", value: +c.value, reason: "مكافأة الولاء", by: "loyalty", phone: d, at: Date.now() }, method, rd);
     };
     const u = $("#loyuse"); if (u) u.onclick = use;
     if (k.rewards && !r.cache && !deferred) {
-      const g = { ord: ord.id, dphone: d }, def = x => { ord.loyDefer = x; openPay(method, ord); };
+      const g = { ord: ord.id, dphone: d, back }, def = x => { ord.loyDefer = x; rd(); };
       g.reshow = () => loyGateShow(g, k, c, use, def);
       loyGateShow(g, k, c, use, def);
     }
@@ -1124,14 +1127,17 @@ function sendKitchen() {
     <p class="small muted" style="margin:0 0 12px;line-height:1.7">للطلبات بالاتصال: تُطبع ورقة المطبخ الآن، ولا يُحسب الطلب في المبيعات حتى يحضر العميل ويدفع. إن لم يحضر يُلغى من «بانتظار الدفع».</p>
     ${typeBar()}
     <div class="f"><label for="kph">رقم جوال العميل <b style="color:var(--bad)">*</b></label><input id="kph" type="tel" inputmode="tel" dir="ltr" maxlength="16" placeholder="05xxxxxxxx" autocomplete="off" value="${esc(S.cart.phone || "")}"></div>
-    <div class="f"><label for="knm">اسم العميل (اختياري)</label><input id="knm" maxlength="30" placeholder="مثال: أبو محمد" autocomplete="off" value="${esc(S.cart.name || "")}"></div><div id="kcus"></div>
+    <div class="f"><label for="knm">اسم العميل (اختياري)</label><input id="knm" maxlength="30" placeholder="مثال: أبو محمد" autocomplete="off" value="${esc(S.cart.name || "")}"></div><div id="kcus"></div>${loyCfg().on ? '<div id="ploy"></div>' : ""}
     <div class="cp-r due"><span>المبلغ عند الاستلام</span><b class="num">${m2(total())}</b></div></div>
     <div class="mdl-f"><button class="btn ghost" data-close>رجوع</button><button class="btn wide" id="kok" style="background:#C2410C">${ic("fire")}إرسال للمطبخ</button></div>`);
   bindTypeBar(); custBind("#kph", "#kcus", "#knm"); setTimeout(() => $("#kph")?.focus(), 60);
+  /* مكافأة الولاء تظهر هنا أيضاً: العميل الحاضر الذي يُرسل طلبه للمطبخ قبل الدفع */
+  if (loyCfg().on) loyBind("cash", { inp: "#kph", nm: "#knm", redraw: sendKitchen });
   const go = () => { const ph = normPhone($("#kph").value);
     if (!/^05\d{8}$/.test(ph)) { toast("اكتب رقم جوال صحيح يبدأ بـ 05 (10 أرقام)", true); $("#kph").focus(); return; }
+    if (loyGateBlock()) return;
     $("#kok").disabled = true;
-    const o = buildOrder({ status: "open", phone: ph, name: $("#knm").value.trim(), via: "phone", sentAt: Date.now() });
+    const o = buildOrder({ status: "open", phone: ph, name: $("#knm").value.trim(), via: "phone", sentAt: Date.now(), ...(S.cart.loyDefer?.phone === ph && !isLoyDisc(S.cart.discount) ? { loyDefer: S.cart.loyDefer } : {}) });
     fire(F.setDoc(D("orders", o.id), { ...o, savedAt: F.serverTimestamp() }), "الطلب");
     keepLocal(o); resetCart(); closeModal();
     toast(`أُرسل الطلب ${(o.no ?? "")} للمطبخ — بانتظار الدفع`);
@@ -1172,8 +1178,10 @@ function openUnpaid() {
 }
 function payOpen(o) {
   if (!o) return;
+  PT = o; PTT = o.type; LG = null; LGP = "";
+  const loy = loyOpenOk(o, o.type);
   modal(`${mh(`استلام الطلب <span class="num">${(o.no ?? "")}</span>`)}<div class="mdl-b">${orderDetail(o)}
-    <div class="cp-r due" style="margin-top:12px"><span>المطلوب</span><b class="num">${m2(o.total)}</b></div>
+    <div class="cp-r due" style="margin-top:12px"><span>المطلوب</span><b class="num">${m2(o.total)}</b></div>${loy ? '<div id="ploy" style="margin-top:10px"></div>' : ""}
     <div class="pays" style="margin-top:12px"><button class="pay pay-cash" data-m="cash">${ic("cash")}<span>كاش</span></button><button class="pay pay-mada" data-m="mada">${ic("card")}<span>مدى</span></button><button class="pay pay-visa" data-m="visa">${ic("card")}<span>فيزا<small>ماستركارد</small></span></button></div>
     <button class="btn ghost block" id="usp" style="margin-top:10px">${ic("swap")}تقسيم الدفع (جزء كاش وجزء شبكة)</button></div>
     <div class="mdl-f"><button class="btn ghost" id="uv" style="margin-inline-end:auto;color:var(--bad)">إلغاء الطلب</button>${remBtn(o, "")}<button class="btn ghost" id="ur">${ic("print")}الفاتورة</button><button class="btn ghost" id="uk">${ic("fire")}المطبخ</button><button class="btn ghost" id="ub">رجوع</button></div>`);
@@ -1182,7 +1190,9 @@ function payOpen(o) {
   $("#ur").onclick = () => printJob(o, { receipt: true }, true);
   $("#ub").onclick = openUnpaid; $("#uv").onclick = () => voidOpen(o); $("#ov [data-wa]") && ($("#ov [data-wa]").onclick = () => remind(o)); $("#uk").onclick = () => printJob(o, { kitchen: true }, true);
   $$("#ov [data-m]").forEach(b => b.onclick = () => openPay(b.dataset.m, o));
-  $("#usp").onclick = () => { PT = o; PTT = o.type; openSplit(o); };
+  $("#usp").onclick = () => { if (loyGateBlock()) return; PT = o; PTT = o.type; openSplit(o); };
+  /* المكافأة تظهر هنا فور فتح الطلب، قبل اختيار طريقة الدفع */
+  if (loy) loyOpenBind("cash", o, () => payOpen(o), openUnpaid);
 }
 /* إضافة أصناف على طلب لم يُدفع (اتصال أو مندوب): يُحمَّل في السلة، ويُحفظ على نفس الطلب ونفس الرقم،
    وتُطبع للمطبخ الأصناف المضافة فقط بعنوان «إضافة على الطلب» */
