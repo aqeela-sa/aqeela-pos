@@ -4,7 +4,7 @@
 import * as F from "./fb.js";
 import { firebaseConfig } from "./firebase-config.js";
 
-const VERSION = "2.19.1";
+const VERSION = "2.19.2";
 /* the screen language (per device): Arabic or English; the receipt and kitchen ticket stay Arabic */
 const isEn = () => !!(window.aqLang && window.aqLang() === "en");
 const langLink = id => `<button type="button" class="link" id="${id}" data-noi18n style="color:var(--mut);font-size:14px">${isEn() ? "العربية" : "English"}</button>`;
@@ -2353,6 +2353,38 @@ document.addEventListener("click", e => {
   if (u.origin !== location.origin || !/\/aqeela-pos\/|^\/(acc\/|index\.html|$)/.test(u.pathname)) return;
   e.preventDefault(); location.href = u.href;
 }, true);
+
+/* ---------- التحديث التلقائي ----------
+   كل 3 دقائق (وعند رجوع الشاشة أو الإنترنت) يقرأ الجهاز رقم آخر إصدار منشور. إذا وُجد إصدار أحدث يُحدِّث نفسه تلقائياً
+   في أول لحظة فراغ: سلة فارغة، لا نافذة مفتوحة، لا كتابة جارية، ولا طلبات تنتظر الإرسال، وليس في لوحة المدير.
+   وإن كان مشغولاً يظهر شريط صغير «تحديث جديد — سيُطبَّق بعد هذا الطلب» حتى يفرغ. هكذا لا يبقى أي جهاز على نسخة قديمة. */
+const verNum = v => String(v || "").split(".").map(n => +n || 0).reduce((a, n) => a * 1000 + n, 0);
+let UPD = null, updBusyT = null;
+async function checkUpdate() {
+  if (UPD) return tryUpdate();
+  try {
+    const t = await fetch(`index.html?u=${Date.now()}`, { cache: "no-store" }).then(r => r.ok ? r.text() : "");
+    const v = (t.match(/app\.js\?v=([\d.]+)/) || [])[1];
+    if (v && verNum(v) > verNum(VERSION)) { UPD = v; tryUpdate(); }
+  } catch {}
+}
+const updBusy = () => !!(S.cart?.lines?.length || $("#ov") || S.pending || /^#\/admin/.test(location.hash) || (document.activeElement && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)));
+async function tryUpdate() {
+  if (!UPD) return;
+  if (updBusy()) {
+    if (!$("#updbar")) { const b = document.createElement("div"); b.id = "updbar"; b.className = "updbar"; b.innerHTML = `${ic("refresh")}<span>تحديث جديد للكاشير (<span class="num">${esc(UPD)}</span>) — سيُطبَّق تلقائياً بعد هذا الطلب</span>`; document.body.append(b); }
+    clearTimeout(updBusyT); updBusyT = setTimeout(tryUpdate, 20e3); return;
+  }
+  /* حماية من تكرار إعادة التحميل: إن أُعيد التحميل لنفس الإصدار قبل أقل من 5 دقائق ولم يصل بعد، ننتظر بدل الدوران */
+  let last = {}; try { last = JSON.parse(sessionStorage.getItem("aq-upd") || "{}"); } catch {}
+  if (last.v === UPD && Date.now() - last.t < 300e3) { UPD = null; return; }
+  try { sessionStorage.setItem("aq-upd", JSON.stringify({ v: UPD, t: Date.now() })); } catch {}
+  try { const r = await navigator.serviceWorker?.getRegistration(); await r?.update(); } catch {}
+  location.reload();
+}
+setInterval(checkUpdate, 180e3); setTimeout(checkUpdate, 15e3);
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") checkUpdate(); });
+addEventListener("online", () => checkUpdate());
 
 /* expose for tests */
 window.__aq = { S, F, D, mgrCode, render, total, bizDay, drawReceipt, drawKitchen, raster, shiftCalc, drawShiftReport, packOf, orderCogs, sha256Hex };

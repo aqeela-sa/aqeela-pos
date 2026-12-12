@@ -1371,6 +1371,7 @@ window.AQ_EN = {
 "حساب يدخل به الموظف لوحة المدير للمتابعة فقط (لا يغيّر شيئاً، ولا يفتح شاشة البيع). أنشئ الحساب مرة واحدة في Firebase ← Authentication ← Add user، ثم أضفه هنا": "An account an employee uses to open the manager console to follow up only (changes nothing, never opens the sales screen). Create it once in Firebase ← Authentication ← Add user, then add it here",
 "الطلب محفوظ بدون جوال العميل، فلا تظهر أختامه": "The order was saved without the customer's mobile, so no stamps show",
 "على هذا الطلب": "on this order",
+"سيُطبَّق تلقائياً بعد هذا الطلب": "applies automatically after this order",
 "نبّه العميل الآن، ثم اختر ما يريده:": "Tell the customer now, then choose what they want:",
 "العميل يؤجّلها": "Customer keeps it for later",
 "الرقم خطأ؟ عدّل الجوال": "Wrong number? Edit the mobile",
