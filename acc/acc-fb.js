@@ -2,6 +2,7 @@
    فيبقى كود البرنامج كما هو. كل بيانات المحاسبة في مجموعات تبدأ بـ acc_ داخل مشروع الكاشير نفسه. */
 import * as F from "../vendor/firebase.js";
 import { firebaseConfig } from "../firebase-config.js";
+import { orderDays, addDay } from "../ordcache.js?v=1";
 
 const ADMIN_EMAIL = "abuabraj@gmail.com";
 const STAFF_EMAILS = ["aqeelah.shawqi@gmail.com"];
@@ -14,10 +15,12 @@ const auth = F.getAuth(app);
    and later loads fetch only what changed. One tab holds it (a lock); a second tab of AQ ACC works from memory as before.
    Signing out wipes it, so the next person on the same device starts empty. */
 const WIPE = "acc-fs-wipe";
+/* this program's own device copies (the collections and the cashier's past days, below) go with the Firestore copy */
+const OWN_DBS = ["aq-acc-sync", "aq-days-acc"];
 async function wipeLocal(){
   try { if (localStorage.getItem(WIPE) !== "1") return; localStorage.removeItem(WIPE);
-    const L = indexedDB.databases ? await indexedDB.databases() : [{ name: "firestore/acc/" + firebaseConfig.projectId + "/main" }];
-    await Promise.all(L.filter(d => d.name && d.name.startsWith("firestore/acc/")).map(d => new Promise(r => { const q = indexedDB.deleteDatabase(d.name); q.onsuccess = q.onerror = q.onblocked = () => r(); }))); } catch(e){}
+    const L = indexedDB.databases ? await indexedDB.databases() : [{ name: "firestore/acc/" + firebaseConfig.projectId + "/main" }, ...OWN_DBS.map(name => ({ name }))];
+    await Promise.all(L.filter(d => d.name && (d.name.startsWith("firestore/acc/") || OWN_DBS.includes(d.name))).map(d => new Promise(r => { const q = indexedDB.deleteDatabase(d.name); q.onsuccess = q.onerror = q.onblocked = () => r(); }))); } catch(e){}
 }
 const ownLock = () => new Promise(res => {
   try { if (!navigator.locks) return res(false); setTimeout(() => res(false), 1500);
@@ -58,14 +61,23 @@ const reserved = em => em === ADMIN_EMAIL || STAFF_EMAILS.includes(em) || em ===
    (a document already read at sign-in, or a slow phone) never reports «from the server», and the app keeps saying it is not up to date */
 const MD = { includeMetadataChanges: true };
 const split = path => { const i = path.indexOf("/"); return [path.slice(0, i), path.slice(i + 1)]; };
-const docSnap = s => ({ id: s.id, exists: s.exists(), data: () => s.data(), metadata: { fromCache: !!(s.metadata && s.metadata.fromCache) } });
-const qSnap = q => ({ docs: q.docs.map(d => ({ id: d.id, exists: true, data: () => d.data() })), size: q.size, empty: q.empty, metadata: { fromCache: !!(q.metadata && q.metadata.fromCache) } });
-function refApi(r){
+/* «_u» (the change mark, below) is the database's own: the program never sees it, so its comparisons and histories stay as they were */
+const bare = d => { if (d && "_u" in d){ const { _u, ...r } = d; return r; } return d; };
+const docSnap = s => ({ id: s.id, exists: s.exists(), data: () => bare(s.data()), metadata: { fromCache: !!(s.metadata && s.metadata.fromCache) } });
+const qSnap = q => ({ docs: q.docs.map(d => ({ id: d.id, exists: true, data: () => bare(d.data()) })), size: q.size, empty: q.empty, metadata: { fromCache: !!(q.metadata && q.metadata.fromCache) } });
+/* every write of the program stamps «_u» (this device's clock, in ms): the devices that keep the collections (below) ask only for
+   what changed. Until the latest Firebase rules are published, a rule that lists the allowed fields refuses the extra field:
+   the write is then sent again without it, so nothing is ever lost (other devices see it at their weekly full read) */
+const stamp = d => ({ ...d, _u: Date.now() });
+const stamped = (op, r, d) => op(r, stamp(d)).catch(e => { if (e && e.code === "permission-denied") return op(r, d); throw e; });
+function refApi(r, coll){
   return {
     id: r.id, path: r.path,
-    set: data => F.setDoc(r, data),
-    update: data => F.updateDoc(r, data),
-    delete: () => F.deleteDoc(r),
+    set: data => stamped(F.setDoc, r, data),
+    update: data => stamped(F.updateDoc, r, data),
+    /* a deleted record cannot be seen by a device that asks only for changes: the owner's delete raises the collection's
+       revision, and every device reads that collection whole once more */
+    delete: () => F.deleteDoc(r).then(() => { if (coll) bumpSync([coll]); }),
     get: async () => docSnap(await F.getDoc(r)),
     onSnapshot: (cb, err) => F.onSnapshot(r, MD, s => cb(docSnap(s)), e => err && err(e))
   };
@@ -78,22 +90,109 @@ function queryApi(q){
   };
 }
 const db = {
-  doc: path => { const [c, id] = split(path); return refApi(F.doc(fs, P + c, id)); },
+  doc: path => { const [c, id] = split(path); return refApi(F.doc(fs, P + c, id), c); },
   collection: c => {
     const col = F.collection(fs, P + c);
-    return { ...queryApi(col), doc: id => refApi(id ? F.doc(col, id) : F.doc(col)) };
+    /* a whole collection, live: kept on the device and only the changes read (see synced below) */
+    return { ...queryApi(col), onSnapshot: (cb, err) => synced(c, cb, err), doc: id => refApi(id ? F.doc(col, id) : F.doc(col), c) };
   },
   /* used by the one-time import: up to 400 writes per batch */
   async bulk(list, progress){
     let done = 0;
     for (let i = 0; i < list.length; i += 400){
       const b = F.writeBatch(fs);
-      list.slice(i, i + 400).forEach(({ coll, id, data }) => b.set(F.doc(fs, P + coll, id), data));
+      list.slice(i, i + 400).forEach(({ coll, id, data }) => b.set(F.doc(fs, P + coll, id), stamp(data)));
       await b.commit(); done += Math.min(400, list.length - i); progress && progress(done, list.length);
     }
     return done;
   }
 };
+
+/* ---------- the collections kept on this device ----------
+   Firebase counts one read for every document a listener receives. A listener that starts again after more than about
+   30 minutes receives the whole collection again, so each opening of the program used to read every record of every page.
+   Now each collection is kept on the device (IndexedDB) with the latest «_u» seen: an opening shows the saved records at once
+   and asks the server only for the records changed since then (with two days of overlap, for a device that was offline or
+   whose clock is a little off). Once a week, after the owner deletes a record, or when the saved copy is missing, the
+   collection is read whole again, as before. */
+const SYNC_V = 1, LOOK = 2 * 864e5, FULL_EVERY = 7 * 864e5;
+let syncBase = null;
+const syncDb = () => syncBase || (syncBase = new Promise(res => {
+  try { const q = indexedDB.open("aq-acc-sync", 1);
+    q.onupgradeneeded = () => { if (!q.result.objectStoreNames.contains("c")) q.result.createObjectStore("c"); };
+    q.onsuccess = () => res(q.result); q.onerror = q.onblocked = () => res(null); setTimeout(() => res(null), 4000); }
+  catch(e){ res(null); }
+}));
+async function syncGet(c){ const d = await syncDb(); if (!d) return null;
+  return new Promise(res => { try { const r = d.transaction("c", "readonly").objectStore("c").get(c); r.onsuccess = () => res(r.result || null); r.onerror = () => res(null); } catch(e){ res(null); } }); }
+async function syncPut(c, v){ const d = await syncDb(); if (!d) return;
+  try { d.transaction("c", "readwrite").objectStore("c").put(v, c); } catch(e){} }
+
+/* the owner's revisions in acc_settings/main: posRev (the cashier's past days) and syncRev.{collection} (raised by a delete) */
+let revs = null, revOk = null;
+const revReady = new Promise(r => { revOk = r; });
+const revSubs = new Set();
+function watchRevs(){
+  setTimeout(() => { if (!revs){ revs = { pos: undefined, sync: {} }; revOk(); } }, 3000);
+  F.onSnapshot(F.doc(fs, P + "settings", "main"), s => {
+    const d = s.exists() ? s.data() || {} : {}, was = revs;
+    revs = { pos: d.posRev == null ? null : d.posRev, sync: d.syncRev || {} }; revOk();
+    if (was && was.pos !== revs.pos) revSubs.forEach(f => { try { f(); } catch(e){} });
+  }, () => { if (!revs){ revs = { pos: undefined, sync: {} }; revOk(); } });
+}
+const bumpSync = colls => F.setDoc(F.doc(fs, P + "settings", "main"), { syncRev: Object.fromEntries(colls.map(c => [c, Date.now()])) }, { merge: true }).catch(e => console.warn("syncRev", e && e.code));
+const bumpPos = () => { const r = Date.now();
+  return Promise.all([F.setDoc(F.doc(fs, P + "settings", "main"), { posRev: r }, { merge: true }), F.setDoc(F.doc(fs, "config", "main"), { ordRev: r }, { merge: true })]).catch(e => console.warn("posRev", e && e.code)); };
+const clone = v => typeof structuredClone === "function" ? structuredClone(v) : JSON.parse(JSON.stringify(v));
+/* a clock far ahead (a device with a wrong date) must not move the mark past everyone else's changes */
+const uOf = d => { const u = d && +d._u; return u && u < Date.now() + 864e5 ? u : 0; };
+
+function synced(c, cb, err){
+  const name = P + c;
+  let stop = false, unsub = null, map = null, rec = null, t = null, sure = false;
+  const emit = fromCache => { if (stop || !map) return;
+    const docs = [...map].map(([id, d]) => ({ id, exists: true, data: () => bare(clone(d)) }));
+    cb({ docs, size: docs.length, empty: !docs.length, metadata: { fromCache: !!fromCache } }); };
+  /* «sure»: the saved copy is complete (it came from the device's copy, or the server answered the whole collection) */
+  const save = () => { if (!sure) return; clearTimeout(t); t = setTimeout(() => syncPut(name, { ...rec, docs: Object.fromEntries(map) }), 1500); };
+  (async () => {
+    await revReady;
+    const who = current ? current.uid : "", rv = String((revs.sync || {})[c] ?? "");
+    const old = await syncGet(name);
+    if (stop) return;
+    if (old && old.v === SYNC_V && old.who === who && old.rev === rv && Date.now() - (old.full || 0) < FULL_EVERY && old.docs){
+      rec = { v: SYNC_V, who, rev: rv, full: old.full, mark: old.mark || 0 }; map = new Map(Object.entries(old.docs)); sure = true;
+      emit(true);
+      unsub = F.onSnapshot(F.query(F.collection(fs, name), F.where("_u", ">", rec.mark - LOOK)), MD, s => {
+        let ch = false; const gone = [];
+        s.docChanges().forEach(x => {
+          /* «removed» is a delete, or a record written again without «_u» (an older copy of the program): check which */
+          if (x.type === "removed"){ gone.push(x.doc.id); return; }
+          map.set(x.doc.id, x.doc.data()); ch = true;
+          if (!x.doc.metadata.hasPendingWrites) rec.mark = Math.max(rec.mark, uOf(x.doc.data()));
+        });
+        if (ch) save();
+        emit(s.metadata.fromCache);
+        gone.forEach(id => F.getDoc(F.doc(fs, name, id)).then(g => { if (stop) return;
+          if (g.exists()) map.set(id, g.data()); else map.delete(id); save(); emit(false); }).catch(() => {}));
+      }, e => err && err(e));
+    } else {
+      /* the whole collection, as before; kept on the device once the server has answered */
+      rec = { v: SYNC_V, who, rev: rv, full: Date.now(), mark: 0 };
+      unsub = F.onSnapshot(F.collection(fs, name), MD, s => {
+        map = new Map(s.docs.map(d => [d.id, d.data()]));
+        if (!s.metadata.fromCache){ sure = true; rec.mark = Math.max(rec.mark, ...s.docs.filter(d => !d.metadata.hasPendingWrites).map(d => uOf(d.data())), 0); save(); }
+        emit(s.metadata.fromCache);
+      }, e => err && err(e));
+    }
+    if (stop && unsub) unsub();
+  })().catch(e => { console.warn("synced " + c, e); err && err(e); });
+  return () => { stop = true; clearTimeout(t); if (sure && rec && map) syncPut(name, { ...rec, docs: Object.fromEntries(map) }); if (unsub) unsub(); };
+}
+
+/* ---------- the cashier's past days, kept on this device (../ordcache.js) ---------- */
+const bday = () => { const d = new Date(Date.now() - 4 * 3600e3); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };
+const store = orderDays(F, fs, { name: "aq-days-acc", today: bday, rev: () => revs ? revs.pos : undefined, who: () => current ? current.uid : "" });
 
 /* ---------- who is using it ---------- */
 let current = null, profile = {};
@@ -164,7 +263,7 @@ const plain = v => v && typeof v === "object" ? (typeof v.toMillis === "function
 const backup = {
   ACC_COLLS, POS_COLLS,
   async dump(progress){
-    const read = async name => (await F.getDocs(F.collection(fs, name))).docs.map(d => ({ id: d.id, data: plain(d.data()) }));
+    const read = async name => (await F.getDocs(F.collection(fs, name))).docs.map(d => ({ id: d.id, data: plain(bare(d.data())) }));
     const acc = {}, pos = {}; let i = 0; const all = ACC_COLLS.length + POS_COLLS.length;
     for (const c of ACC_COLLS){ acc[c] = await read(P + c); progress && progress(++i, all); }
     for (const c of POS_COLLS){ pos[c] = await read(c); progress && progress(++i, all); }
@@ -172,7 +271,7 @@ const backup = {
   },
   /* the current documents, to compare with a backup before restoring */
   async current(){
-    const read = async name => new Map((await F.getDocs(F.collection(fs, name))).docs.map(d => [d.id, JSON.stringify(plain(d.data()))]));
+    const read = async name => new Map((await F.getDocs(F.collection(fs, name))).docs.map(d => [d.id, JSON.stringify(plain(bare(d.data())))]));
     const acc = {}, pos = {};
     for (const c of ACC_COLLS) acc[c] = await read(P + c);
     for (const c of POS_COLLS) pos[c] = await read(c);
@@ -183,9 +282,11 @@ const backup = {
     let done = 0;
     for (let i = 0; i < list.length; i += 400){
       const b = F.writeBatch(fs);
-      list.slice(i, i + 400).forEach(({ side, coll, id, data }) => b.set(F.doc(fs, (side === "acc" ? P : "") + coll, id), data));
+      list.slice(i, i + 400).forEach(({ side, coll, id, data }) => b.set(F.doc(fs, (side === "acc" ? P : "") + coll, id), side === "acc" ? stamp(data) : data));
       await b.commit(); done += Math.min(400, list.length - i); progress && progress(done, list.length);
     }
+    /* restored cashier records carry no change mark: the devices that keep past days read them again */
+    if (list.some(x => x.side !== "acc" && ["orders", "shifts"].includes(x.coll))){ await bumpPos(); await store.wipe(); }
     return done;
   }
 };
@@ -207,32 +308,46 @@ window.claude = {
 };
 /* the cashier's own records (orders and shifts), read-only, for the owner: the accounting program compares and imports from them */
 const pos = {
-  /* live: the orders whose day is from «fromDay» on, the shifts from «shFrom» on, the menu, and the daily summaries kept for the
-     older days (acc_posDays). Reading only a recent window keeps the daily reads small however long the history grows. */
+  /* the orders whose day is from «fromDay» on, the shifts from «shFrom» on, the menu, and the daily summaries kept for the
+     older days (acc_posDays). Only yesterday and today are live from the server; the older days of the window come from this
+     device's sealed days (../ordcache.js), read from the server once. The callback gets the same orders and shifts as before. */
   watch(fromDay, shFrom, cb, onErr){
-    let orders = null, shifts = null, menu = [], sums = null, sumErr = null;
-    const fire = () => { if (orders && shifts && sums) cb({ orders, shifts, menu, sums, sumErr }); };
-    const u1 = F.onSnapshot(F.query(F.collection(fs, "orders"), F.where("day", ">=", fromDay)), q => { orders = q.docs.map(d => ({ id: d.id, ...d.data() })); fire(); }, e => onErr && onErr(e));
-    const u2 = F.onSnapshot(F.query(F.collection(fs, "shifts"), F.where("day", ">=", shFrom)), q => { shifts = q.docs.map(d => ({ id: d.id, ...d.data() })); fire(); }, e => onErr && onErr(e));
+    let lo = null, ls = null, menu = [], sums = null, sumErr = null, old = null, dead = false, tick = null;
+    const liveFrom = (() => { const f = addDay(bday(), -1); return f > fromDay ? f : fromDay; })();
+    const fire = () => { if (dead || !lo || !ls || !sums || !old) return;
+      cb({ orders: [...old.orders.filter(o => o.day >= fromDay), ...lo], shifts: [...old.shifts.filter(z => z.day >= shFrom), ...ls], menu, sums, sumErr }); };
+    const u1 = F.onSnapshot(F.query(F.collection(fs, "orders"), F.where("day", ">=", liveFrom)), q => { lo = q.docs.map(d => ({ id: d.id, ...d.data() })); fire(); }, e => onErr && onErr(e));
+    const u2 = F.onSnapshot(F.query(F.collection(fs, "shifts"), F.where("day", ">=", liveFrom)), q => { ls = q.docs.map(d => ({ id: d.id, ...d.data() })); fire(); }, e => onErr && onErr(e));
     const u3 = F.onSnapshot(F.collection(fs, "menu"), q => { menu = q.docs.map(d => ({ id: d.id, ...d.data() })); fire(); }, () => {});
     /* a missing permission here (rules not yet published) must not stop the live window: the summaries are then simply empty */
-    const u4 = F.onSnapshot(F.collection(fs, P + "posDays"), q => { sums = q.docs.map(d => ({ id: d.id, ...d.data() })); sumErr = null; fire(); }, e => { sums = []; sumErr = (e && (e.code || e.message)) || "error"; fire(); });
-    return () => { u1(); u2(); u3(); u4(); };
+    const u4 = synced("posDays", q => { sums = q.docs.map(d => ({ id: d.id, ...d.data() })); sumErr = null; fire(); }, e => { sums = []; sumErr = (e && (e.code || e.message)) || "error"; fire(); });
+    /* the days before the live part: from the device, and again when an order of those days changed or the owner raised posRev */
+    const first = shFrom < fromDay ? shFrom : fromDay;
+    const loadOld = async () => {
+      if (first > addDay(liveFrom, -1)){ old = { orders: [], shifts: [] }; return fire(); }
+      try { const R = await store.range(first, addDay(liveFrom, -1)); if (!dead){ old = R; fire(); } }
+      catch(e){ console.warn("pos old days", e && (e.code || e.message)); if (!old){ old = { orders: [], shifts: [] }; fire(); } setTimeout(() => { if (!dead) loadOld(); }, 60e3); }
+    };
+    revReady.then(loadOld);
+    const again = () => { if (!dead) loadOld(); };
+    revSubs.add(again);
+    tick = setInterval(async () => { if (dead || document.visibilityState !== "visible" || navigator.onLine === false) return;
+      try { if (await store.sync()) loadOld(); } catch(e){} }, 10 * 60e3);
+    return () => { dead = true; clearInterval(tick); revSubs.delete(again); u1(); u2(); u3(); u4(); };
   },
   /* orders whose day is a … b+1 and shifts whose day is a−1 … b+1: every order of the business days a … b (an order after midnight
-     carries the next calendar day), read once when an older period is asked for */
+     carries the next calendar day), when an older period is asked for: sealed days from the device, the rest from the server */
   async range(a, b){
-    const nx = (d, k) => { const x = new Date(d + "T12:00:00Z"); x.setUTCDate(x.getUTCDate() + k); return x.toISOString().slice(0, 10); };
-    const [o, sh] = await Promise.all([
-      F.getDocs(F.query(F.collection(fs, "orders"), F.where("day", ">=", a), F.where("day", "<=", nx(b, 1)))),
-      F.getDocs(F.query(F.collection(fs, "shifts"), F.where("day", ">=", nx(a, -1)), F.where("day", "<=", nx(b, 1))))]);
-    return { orders: o.docs.map(d => ({ id: d.id, ...d.data() })), shifts: sh.docs.map(d => ({ id: d.id, ...d.data() })) };
+    await revReady;
+    const R = await store.range(addDay(a, -1), addDay(b, 1));
+    return { orders: R.orders.filter(o => o.day >= a), shifts: R.shifts };
   },
   /* the owner's copy writes the daily summaries: {day, data} sets one, {day, data:null} removes it; «meta» is the marker doc */
   async saveSums(ops, meta){
     const all = [...ops.map(x => [x.day, x.data]), ...(meta ? [["_meta", meta]] : [])];
     for (let i = 0; i < all.length; i += 400){ const b = F.writeBatch(fs);
-      all.slice(i, i + 400).forEach(([id, d]) => d ? b.set(F.doc(fs, P + "posDays", id), d) : b.delete(F.doc(fs, P + "posDays", id))); await b.commit(); }
+      all.slice(i, i + 400).forEach(([id, d]) => d ? b.set(F.doc(fs, P + "posDays", id), stamp(d)) : b.delete(F.doc(fs, P + "posDays", id))); await b.commit(); }
+    if (all.some(([, d]) => !d)) await bumpSync(["posDays"]);
     return all.length;
   },
   /* every order and shift, any day (for the cleanup tool) */
@@ -244,6 +359,8 @@ const pos = {
   async remove(coll, ids){
     if (!["orders", "shifts"].includes(coll)) throw new Error("bad collection");
     for (let i = 0; i < ids.length; i += 400){ const b = F.writeBatch(fs); ids.slice(i, i + 400).forEach(id => b.delete(F.doc(fs, coll, id))); await b.commit(); }
+    /* deleted orders cannot be seen by a device that asks only for changes: every device reads its past days again */
+    if (ids.length){ await bumpPos(); await store.wipe(); }
     return ids.length;
   }
 };
@@ -322,5 +439,5 @@ F.onAuthStateChanged(auth, async u => {
     profile.devices = Object.fromEntries(keep);
     F.setDoc(F.doc(fs, P + "users", u.uid), { name, email: u.email, role: member ? "member:" + member.role : roleOf(u), lastSeen: now, devices: profile.devices }, { merge: true }).catch(() => {});
   } catch(e){}
-  if (!started){ started = true; (window.__accStart || (() => {}))(); }
+  if (!started){ started = true; watchRevs(); (window.__accStart || (() => {}))(); }
 });

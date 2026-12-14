@@ -3,8 +3,9 @@
    ولوحة المدير (المنيو، الكاشيرون والرموز، التقرير اليومي وتصديره لبرنامج المحاسبة). */
 import * as F from "./fb.js";
 import { firebaseConfig } from "./firebase-config.js";
+import { orderDays } from "./ordcache.js?v=1";
 
-const VERSION = "2.19.4";
+const VERSION = "2.20.0";
 /* the screen language (per device): Arabic or English; the receipt and kitchen ticket stay Arabic */
 const isEn = () => !!(window.aqLang && window.aqLang() === "en");
 const langLink = id => `<button type="button" class="link" id="${id}" data-noi18n style="color:var(--mut);font-size:14px">${isEn() ? "العربية" : "English"}</button>`;
@@ -158,6 +159,11 @@ try { db = F.initializeFirestore(app, { localCache: F.persistentLocalCache({ tab
 catch { db = F.initializeFirestore(app, KDS_DEV ? { experimentalForceLongPolling: true } : {}); }
 const D = (...p) => F.doc(db, ...p);
 const C = (...p) => F.collection(db, ...p);
+/* the cashier's past days kept on this device (ordcache.js): reports read a sealed day from the device, not from Firebase */
+const days = orderDays(F, db, { name: "aq-days-pos", today: () => bizDay(), rev: () => S.configReady ? (S.config?.ordRev ?? null) : undefined, who: () => auth.currentUser?.uid || "" });
+/* every order write carries «upd» (the server's time), so the devices that keep past days learn which orders changed */
+const ordSet = o => F.setDoc(D("orders", o.id), { ...o, savedAt: F.serverTimestamp(), upd: F.serverTimestamp() });
+const ordUpd = (id, u) => F.updateDoc(D("orders", id), { ...u, upd: F.serverTimestamp() });
 function fire(p, what) { p.catch(e => { console.error(what, e); toast(`تعذّر الحفظ (${what}): ${e.code || e.message}`, true); }); return p; }
 
 addEventListener("online", () => { S.online = true; drawTop(); kdsNet(); });
@@ -812,7 +818,7 @@ function loyOpenSet(ord, disc, method, redraw) {
   const u = { subtotal: st, discount: disc ? { ...disc, amount: da } : null, total: to,
     edits: [...(ord.edits || []), { at: now, by: S.cashier.name, from: ord.total, to, loy: disc ? "use" : "cancel" }] };
   Object.assign(ord, u); keepLocal(ord);
-  fire(F.updateDoc(D("orders", ord.id), u), "مكافأة الولاء"); drawTop();
+  fire(ordUpd(ord.id, u), "مكافأة الولاء"); drawTop();
   if (redraw) redraw(); else openPay(method, ord);
 }
 /* redraw: إعادة رسم الشاشة بعد الاختيار (شاشة الدفع افتراضياً، أو شاشة «استلام الطلب»). back: زر «رجوع» في التنبيه */
@@ -1054,7 +1060,7 @@ async function complete(method, given, change, ord, pays) {
     if (nt !== ord.type) u.typeChanges = [...(ord.typeChanges || []), { from: ord.type, to: nt, at: u.paidAt, by: S.cashier.name }];
     if (ord.prep === "open") Object.assign(u, { prep: "done", deliveredAt: u.paidAt, deliveredBy: S.cashier.name });
     const o = Object.assign(ord, u); o.code = receiptCode(o); u.code = o.code;
-    fire(F.updateDoc(D("orders", o.id), u), "دفع الطلب"); keepLocal(o); drawTop();
+    fire(ordUpd(o.id, u), "دفع الطلب"); keepLocal(o); drawTop();
     showDone(o); if (S.device.autoPrint) autoPrint(o, { receipt: true, drawer: cashIn });
     return;
   }
@@ -1064,7 +1070,7 @@ async function complete(method, given, change, ord, pays) {
   { const lr_ = o.phone && loyCfg().on ? LOY.get(o.phone) : null;
     if (lr_ && !lr_.cache && Date.now() - lr_.t < 30 * 60e3) { lr_.L.push(o); const k = loyCalc(lr_.L, loyCfg(), !!o.test); o.loy = { s: k.stamps, of: k.every, r: k.rewards }; } }
   o.code = receiptCode(o);
-  fire(F.setDoc(D("orders", o.id), { ...o, savedAt: F.serverTimestamp() }), "الطلب");
+  fire(ordSet(o), "الطلب");
   keepLocal(o);
   resetCart();
   showDone(o);
@@ -1112,7 +1118,7 @@ function sendDelivery() {
     $("#dok").disabled = true;
     if (dr) ls.set("drivers", [dr, ...drivers.filter(x => x !== dr)].slice(0, 8));
     const o = buildOrder({ status: "open", type: "delivery", via: "delivery", sentAt: Date.now(), ...(ph ? { phone: ph } : {}), ...($("#dnm").value.trim() ? { name: $("#dnm").value.trim().slice(0, 40) } : {}), ...(dr ? { driver: dr } : {}) });
-    fire(F.setDoc(D("orders", o.id), { ...o, savedAt: F.serverTimestamp() }), "الطلب");
+    fire(ordSet(o), "الطلب");
     keepLocal(o); resetCart(); closeModal(); drawTop();
     toast(`الطلب ${o.no ?? ""} مع المندوب — بانتظار الدفع`);
     autoPrint(o, { receipt: true, kitchen: true });
@@ -1138,7 +1144,7 @@ function sendKitchen() {
     if (loyGateBlock()) return;
     $("#kok").disabled = true;
     const o = buildOrder({ status: "open", phone: ph, name: $("#knm").value.trim(), via: "phone", sentAt: Date.now(), ...(S.cart.loyDefer?.phone === ph && !isLoyDisc(S.cart.discount) ? { loyDefer: S.cart.loyDefer } : {}) });
-    fire(F.setDoc(D("orders", o.id), { ...o, savedAt: F.serverTimestamp() }), "الطلب");
+    fire(ordSet(o), "الطلب");
     keepLocal(o); resetCart(); closeModal();
     toast(`أُرسل الطلب ${(o.no ?? "")} للمطبخ — بانتظار الدفع`);
     if (S.device.autoPrint) printJob(o, { kitchen: true });
@@ -1159,7 +1165,7 @@ function remind(o) {
   const w = window.open(`https://wa.me/${n}?text=${encodeURIComponent(waText(o))}`, "_blank");
   if (!w) location.href = `whatsapp://send?phone=${n}&text=${encodeURIComponent(waText(o))}`;
   const u = { remindedAt: Date.now(), reminders: (o.reminders || 0) + 1, remindedBy: S.cashier?.name || "" }; Object.assign(o, u); keepLocal(o);
-  fire(F.updateDoc(D("orders", o.id), u), "التذكير"); toast(`فُتح واتساب برسالة الطلب ${(o.no ?? "")} — اضغط إرسال`);
+  fire(ordUpd(o.id, u), "التذكير"); toast(`فُتح واتساب برسالة الطلب ${(o.no ?? "")} — اضغط إرسال`);
   if ($("#unp-list")) openUnpaid(); if ($("#prep-list")) drawPrep();
 }
 const remBtn = (o, cls = "sm") => o.phone ? `<button class="btn wa ${cls}" data-wa="${esc(o.id)}">${ic("wa")}${o.reminders ? `ذكّر مرة أخرى` : "تذكير واتساب"}</button>` : "";
@@ -1224,7 +1230,7 @@ function saveEdit(forPay) {
   if (added.length && ord.prep === "done") u.prep = "open";
   if (added.length) u.kAdd = { at: now, lines: added.map(l => ({ name: l.name, qty: l.qty, mods: l.mods.map(m => ({ name: m.name })), notes: l.notes || [], note: l.note || "" })) };
   Object.assign(ord, u); keepLocal(ord);
-  fire(F.updateDoc(D("orders", ord.id), u), "تعديل الطلب");
+  fire(ordUpd(ord.id, u), "تعديل الطلب");
   resetCart(); closeModal(); drawTop();
   if (added.length) {
     const k = { ...ord, addOn: true, lines: added.map(l => ({ name: l.name, qty: l.qty, mods: l.mods.map(m => ({ name: m.name })), notes: l.notes || [], note: l.note || "" })) };
@@ -1249,7 +1255,7 @@ function voidOpen(o) {
   $("#uvok").onclick = () => { const n = $("#uvr").value.trim();
     const v = { at: Date.now(), reason: n ? `${r} — ${n}` : r, kind: ["لم يحضر العميل", "رفض العميل الاستلام", "لم يُعثر على العميل"].includes(r) ? "noshow" : "unpaid", unpaid: true, by: "cashier", cashierId: S.cashier.id, cashierName: S.cashier.name };
     const u = { status: "void", void: v, prep: "done" }; Object.assign(o, u); keepLocal(o);
-    fire(F.updateDoc(D("orders", o.id), u), "الإلغاء"); drawTop(); toast(`أُلغي الطلب ${(o.no ?? "")}`);
+    fire(ordUpd(o.id, u), "الإلغاء"); drawTop(); toast(`أُلغي الطلب ${(o.no ?? "")}`);
     unpaidList().length ? openUnpaid() : closeModal(); };
 }
 function showDone(o) {
@@ -1311,7 +1317,7 @@ function drawPrep() {
     (done.length ? `<h4 style="margin:18px 0 8px" class="muted">آخر الطلبات المسلّمة</h4><div class="list">${done.map(o => `<div class="row" style="cursor:default"><span class="no num">${(o.no ?? "")}</span><span class="meta">سُلّم <span class="num">${o.deliveredAt ? hm(o.deliveredAt) : ""}</span>${o.deliveredBy ? ` · ${esc(o.deliveredBy)}` : ""}</span><button class="btn ghost sm" data-un="${esc(o.id)}">إرجاع للتحضير</button></div>`).join("")}</div>` : "");
   const setPrep = (id, v) => { const o = S.today.find(x => x.id === id); if (!o) return;
     const u = v === "done" ? { prep: "done", deliveredAt: Date.now(), deliveredBy: S.cashier?.name || "" } : { prep: "open", deliveredAt: null, deliveredBy: null };
-    Object.assign(o, u); fire(F.updateDoc(D("orders", id), u), "حالة الطلب"); drawPrep(); drawTop(); };
+    Object.assign(o, u); fire(ordUpd(id, u), "حالة الطلب"); drawPrep(); drawTop(); };
   $$("#prep-list [data-dv]").forEach(b => b.onclick = () => setPrep(b.dataset.dv, "done"));
   $$("#prep-list [data-wa]").forEach(b => b.onclick = () => remind(prepOpen().find(x => x.id === b.dataset.wa)));
   $$("#prep-list [data-pay-o]").forEach(b => b.onclick = () => payOpen(unpaidList().find(x => x.id === b.dataset.payO)));
@@ -1412,11 +1418,11 @@ function drawKdsBody() {
   $("#kdsf").innerHTML = Dn.length ? `<span class="kf-t">جاهز مؤخراً</span>${Dn.map(o => `<button class="kf ${kdsUndo === o.id && now - kdsUndoT < 4e3 ? "ask" : ""}" data-kun="${esc(o.id)}"><b class="num">${o.no ?? ""}</b>${kdsUndo === o.id && now - kdsUndoT < 4e3 ? "إرجاع؟" : `<span class="num">${hm(o.deliveredAt)}</span>`}</button>`).join("")}` : "";
   $$("#kdsg [data-kok]").forEach(b => b.onclick = () => { const o = S.today.find(x => x.id === b.dataset.kok); if (!o) return;
     const u = { prep: "done", deliveredAt: Date.now(), deliveredBy: KDS_BY }; Object.assign(o, u); kdsLateSeen.delete(o.id);
-    fire(F.updateDoc(D("orders", o.id), u), "حالة الطلب"); drawKdsBody(); });
+    fire(ordUpd(o.id, u), "حالة الطلب"); drawKdsBody(); });
   $$("#kdsf [data-kun]").forEach(b => b.onclick = () => { const id = b.dataset.kun;
     if (kdsUndo !== id || Date.now() - kdsUndoT > 4e3) { kdsUndo = id; kdsUndoT = Date.now(); drawKdsBody(); setTimeout(() => { if (kdsUndo === id) { kdsUndo = ""; drawKdsBody(); } }, 4100); return; }
     kdsUndo = ""; const o = S.today.find(x => x.id === id); if (!o) return; const u = { prep: "open", deliveredAt: null, deliveredBy: null }; Object.assign(o, u);
-    fire(F.updateDoc(D("orders", id), u), "حالة الطلب"); drawKdsBody(); });
+    fire(ordUpd(id, u), "حالة الطلب"); drawKdsBody(); });
 }
 
 /* ----- شاشة الزبائن: تلفزيون أمام نافذة الطلب يعرض أرقام الطلبات قيد التحضير، وما جهّزه المطبخ تحت «جاهز للاستلام» لخمس دقائق
@@ -1466,8 +1472,13 @@ setInterval(() => { if (S.view !== "kitchen") return; const now = Date.now(); co
     if (k.classList.contains("new") && now - +k.dataset.nw >= 10e3) k.classList.remove("new"); });
   if (redraw) drawKdsBody(); }, 1000);
 setInterval(() => { if (S.view === "kitchen") drawKdsBody(); }, 15e3);
-/* safety net: every 15 s the kitchen asks the server for the open orders directly (a few reads), so an order never waits on a slow listener */
+/* safety net: every 15 s the kitchen asks the server for the open orders directly (a few reads), so an order never waits on a slow listener.
+   While nothing is being prepared and no order came in the last 20 minutes (a quiet hour, the night) it asks every 3 minutes:
+   the poll costs at least one Firebase read each time, and a screen left on all night was spending thousands a day */
+let kdsPollAt = 0;
 setInterval(async () => { if ((S.view !== "kitchen" && S.view !== "board") || !S.online || document.visibilityState !== "visible" || S.todayDay !== bizDay()) return;
+  const now = Date.now(), busy = S.today.some(o => (o.prep === "open" && o.status !== "void") || now - (o.ts || 0) < 20 * 60e3);
+  if (!busy && now - kdsPollAt < 180e3) return; kdsPollAt = now;
   try { const q = await F.getDocs(F.query(C("orders"), F.where("day", "==", bizDay()), F.where("prep", "==", "open"))); let ch = false;
     q.docs.forEach(x => { const o = x.data(), i = S.today.findIndex(t => t.id === o.id);
       if (i < 0) { S.today = [o, ...S.today]; ch = true; } else if (S.today[i].deliveredBy === KDS_BY && Date.now() - (S.today[i].deliveredAt || 0) < 60e3) return; /* just marked ready here: the server catches up */
@@ -1508,8 +1519,8 @@ async function rpData() {
   if (a === t && b === t) { const m = new Map(); [...S.today, ...S.shiftOrders].forEach(o => { if (o.day === t && mine(o)) m.set(o.id, o); }); return [...m.values()]; }
   const key = a + "|" + b;
   if (rpCache.key !== key || Date.now() - rpCache.at > 60e3) {
-    const s = await F.getDocs(F.query(C("orders"), F.where("day", ">=", a), F.where("day", "<=", b)));
-    rpCache = { key, at: Date.now(), list: s.docs.map(x => x.data()) };
+    /* sealed past days come from this device (ordcache.js); only the recent days are read from Firebase */
+    rpCache = { key, at: Date.now(), list: (await days.range(a, b)).orders };
     if (b === t) { const m = new Map(rpCache.list.map(o => [o.id, o])); [...S.today, ...S.shiftOrders].forEach(o => { if (o.day >= a && o.day <= b) m.set(o.id, o); }); rpCache.list = [...m.values()]; }
   }
   return rpCache.list.filter(mine);
@@ -1608,7 +1619,7 @@ function openOrder(o) {
   $("#bk").onclick = openOrders; $("#rp").onclick = () => printJob(o, { receipt: true }, true); $("#rk").onclick = () => printJob(o, { kitchen: true }, true);
   $("#ct") && ($("#ct").onclick = () => popMenu($("#ct"), `<div class="pm-h"><b>تغيير نوع الطلب <span class="num">${(o.no ?? "")}</span></b><small>الحالي: ${tName(o.type)}</small></div>${TYPES.filter(t => !isAgg(t[0]) && t[0] !== o.type).map(([k, l]) => `<button id="ct_${k}">${ic(TYPE_IC[k])}<span>${l}</span></button>`).join("")}`,
     Object.fromEntries(TYPES.filter(t => !isAgg(t[0]) && t[0] !== o.type).map(([to]) => ["ct_" + to, () => { const ch = { from: o.type, to, at: Date.now(), by: S.cashier?.name || "" };
-      const u = { type: to, typeChanges: [...(o.typeChanges || []), ch] }; Object.assign(o, u); keepLocal(o); fire(F.updateDoc(D("orders", o.id), u), "نوع الطلب");
+      const u = { type: to, typeChanges: [...(o.typeChanges || []), ch] }; Object.assign(o, u); keepLocal(o); fire(ordUpd(o.id, u), "نوع الطلب");
       toast(`صار الطلب ${(o.no ?? "")} ${tName(to)}`); if (o.prep === "open") printJob(o, { kitchen: true }, true); openOrder(o); }]))));
   $("#vd") && ($("#vd").onclick = () => askManager(`إلغاء الطلب ${(o.no ?? "")} بمبلغ ${m2(o.total)}`, () => {
     modal(`${mh("سبب الإلغاء")}<div class="mdl-b"><div class="f"><label for="vr">السبب (يظهر في التقرير)</label><input id="vr" placeholder="مثال: خطأ في الطلب، العميل ألغى"></div>
@@ -1617,7 +1628,7 @@ function openOrder(o) {
     $("#vok").onclick = () => { const r = $("#vr").value.trim(); if (!r) return toast("اكتب سبب الإلغاء", true);
       const v = { at: Date.now(), reason: r, by: "manager", via: S.mgrOk?.via || "pin", approval: S.mgrOk?.id || "", cashierId: S.cashier.id, cashierName: S.cashier.name };
       Object.assign(o, { status: "void", void: v }); keepLocal(o);
-      fire(F.updateDoc(D("orders", o.id), { status: "void", void: v }), "الإلغاء");
+      fire(ordUpd(o.id, { status: "void", void: v }), "الإلغاء");
       toast(`تم إلغاء الطلب ${(o.no ?? "")}`); openOrders(); };
   }, { open: true }));
 }
@@ -2135,7 +2146,7 @@ async function admStock() {
   A.innerHTML = `<p class="muted">جارٍ الحساب…</p>`;
   const since = ["boxes", "bags"].map(k => st[k]?.at).filter(Boolean).sort()[0], from = since ? bizDay(since) : addDays(bizDay(), -7);
   let L = [];
-  try { L = (await F.getDocs(F.query(C("orders"), F.where("day", ">=", addDays(from < addDays(bizDay(), -7) ? from : addDays(bizDay(), -7), 0))))).docs.map(d => d.data()).filter(o => !o.test && (o.status !== "void" || o.void?.unpaid)); }
+  try { L = (await days.range(from < addDays(bizDay(), -7) ? from : addDays(bizDay(), -7), addDays(bizDay(), 1))).orders.filter(o => !o.test && (o.status !== "void" || o.void?.unpaid)); }
   catch (e) { A.innerHTML = `<div class="err">تعذّر تحميل الطلبات: ${esc(e.code || e.message)}</div>`; return; }
   const use = (k, t0) => L.filter(o => o.ts >= t0).reduce((s, o) => s + (o.pack || packOf(o.lines))[k], 0);
   const wk = Date.now() - 7 * 864e5, row = (k, label, unit) => {
@@ -2197,7 +2208,7 @@ function download(rows, name) {
   const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
   a.download = name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
 }
-const API = { S, F, D, C, VERSION, VIEW_PAGES, viewerKey, METHODS, TYPES, payParts, paidBy, hasM, mLabel, CATS, bizDay, addDays, ymd, dshRange, toast, download, render, orderCogs, packOf, itemCost, printJob, previewJob, printCanvas, drawShiftReport,
+const API = { S, F, D, C, days, VERSION, VIEW_PAGES, viewerKey, METHODS, TYPES, payParts, paidBy, hasM, mLabel, CATS, bizDay, addDays, ymd, dshRange, toast, download, render, orderCogs, packOf, itemCost, printJob, previewJob, printCanvas, drawShiftReport,
   auth, apiKey: firebaseConfig.apiKey, deviceEmail: DEVICE_EMAIL, signOut: () => F.signOut(auth), admStock: () => admStock(), admMenu: () => admMenu(), admStaff: () => admStaff(), admStore: () => admStore(), admVerify: () => admVerify(), loyCfg, loyCalc, LOY_DEF, loyRewardTxt };
 function openAdmin(tab) {
   if (!isAdmin() && !isViewer()) return; closeModal(); S.view = "admin";

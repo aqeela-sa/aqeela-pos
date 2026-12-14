@@ -140,7 +140,7 @@ function onClick(e) {
   const a = b.dataset.act;
   if (a === "nav") return root.querySelector("#cx").classList.toggle("nav");
   if (a === "pos") return viewer() ? null : exitToPos();
-  if (a === "reload") { cache.clear(); b.classList.add("spin"); setTimeout(() => b.classList.remove("spin"), 700); return go(st.page, true); }
+  if (a === "reload") { cache.clear(); phoneCache = null; b.classList.add("spin"); setTimeout(() => b.classList.remove("spin"), 700); return A.days.sync().catch(() => {}).then(() => go(st.page, true)); }
   if (a === "user") return userMenu(b);
 }
 function exitToPos() { unmount(); A.render(A.S.cashier ? (A.S.shift ? "pos" : "openshift") : "pin"); }
@@ -213,10 +213,10 @@ async function load(a, b, coll = "orders") {
   let L;
   if (coll === "orders") {
     /* اليوم التشغيلي = يوم الوردية (كما في برنامج المحاسبة): طلب بعد بداية اليوم الجديد في وردية فُتحت قبلها يتبع يوم فتح الوردية */
-    const q = (cl, x, y) => A.F.getDocs(A.F.query(A.C(cl), A.F.where("day", ">=", x), A.F.where("day", "<=", y)));
-    const [so, ss] = await Promise.all([q("orders", a, A.addDays(b, 1)), q("shifts", A.addDays(a, -1), A.addDays(b, 1))]);
-    const sday = new Map(ss.docs.map(d => [d.id, d.data().day]));
-    L = so.docs.map(d => d.data()).map(o => { const sd = o.shiftId && sday.get(o.shiftId); return sd && sd !== o.day ? { ...o, day: sd, dayOrig: o.day } : o; }).filter(o => o.day >= a && o.day <= b);
+    /* the orders of days a … b+1 and the shifts of a−1 … b+1: sealed past days from this device (ordcache.js), the recent ones from Firebase */
+    const R = await A.days.range(A.addDays(a, -1), A.addDays(b, 1));
+    const sday = new Map(R.shifts.map(s => [s.id, s.day]));
+    L = R.orders.filter(o => o.day >= a).map(o => { const sd = o.shiftId && sday.get(o.shiftId); return sd && sd !== o.day ? { ...o, day: sd, dayOrig: o.day } : o; }).filter(o => o.day >= a && o.day <= b);
   } else L = (await A.F.getDocs(A.F.query(A.C(coll), A.F.where("day", ">=", a), A.F.where("day", "<=", b)))).docs.map(d => d.data());
   cache.set(k, { t: Date.now(), L }); return L;
 }
@@ -1001,8 +1001,11 @@ async function markShiftTest(sh, on, btn) {
     if (!confirm(on ? `تحويل وردية ${dLab(sh.day)} (فتحت ${tm(sh.openedAt)}) و${os.length} طلب فيها بمبلغ ${nf(sum)} ر.س إلى تجريبية؟\nتخرج من التقارير والمحاسبة، ولا يُحذف شيء، ويمكن إرجاعها من نفس الزر.`
       : `إرجاع وردية ${dLab(sh.day)} و${os.length} طلب فيها إلى المبيعات الحقيقية؟`)) { btn.disabled = false; return; }
     const mark = on ? { test: true, testMarked: { at: Date.now(), by: "owner" } } : { test: false, testMarked: null };
-    await Promise.all([...os.map(o => A.F.updateDoc(A.D("orders", o.id), mark)), A.F.updateDoc(A.D("shifts", sh.id), mark)]);
-    cache.clear(); A.toast(on ? `تم: الوردية و${os.length} طلب صارت تجريبية` : "تم إرجاعها إلى المبيعات الحقيقية");
+    await Promise.all([...os.map(o => A.F.updateDoc(A.D("orders", o.id), { ...mark, upd: A.F.serverTimestamp() })), A.F.updateDoc(A.D("shifts", sh.id), mark)]);
+    /* the shift itself changed on a past day: every device that keeps past days (ordcache.js) reads them again */
+    const rev = Date.now();
+    await Promise.all([A.F.setDoc(A.D("config", "main"), { ordRev: rev }, { merge: true }), A.F.setDoc(A.D("acc_settings", "main"), { posRev: rev }, { merge: true }).catch(() => {})]);
+    await A.days.wipe(); cache.clear(); phoneCache = null; A.toast(on ? `تم: الوردية و${os.length} طلب صارت تجريبية` : "تم إرجاعها إلى المبيعات الحقيقية");
     closeDrawer?.(); PAGES.shifts();
   } catch (e) { btn.disabled = false; A.toast("تعذّر التحويل: " + (e?.code || e?.message || ""), true); }
 }
@@ -1011,8 +1014,8 @@ async function markShiftTest(sh, on, btn) {
 let phoneCache = null;
 async function loadPhones() {
   if (phoneCache && Date.now() - phoneCache.t < 45e3) return phoneCache.L;
-  const s = await A.F.getDocs(A.F.query(A.C("orders"), A.F.where("phone", ">=", "0")));
-  const L = s.docs.map(d => d.data()).filter(o => o.phone); phoneCache = { t: Date.now(), L }; return L;
+  /* every day since the truck opened: read once from Firebase, then the sealed days stay on this device (ordcache.js) */
+  const L = (await A.days.range("2026-09-01", A.addDays(A.bizDay(), 1))).orders.filter(o => o.phone); phoneCache = { t: Date.now(), L }; return L;
 }
 const normPh = p => { let d = String(p || "").replace(/\D/g, ""); if (d.startsWith("966")) d = "0" + d.slice(3); if (d.length === 9 && d[0] === "5") d = "0" + d; return d; };
 function customers(L) {

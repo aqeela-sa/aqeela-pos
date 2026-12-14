@@ -93,9 +93,14 @@ function watchDay() {
     S.today = s.docs.map(function (x) { return x.data(); }); S.day = d; draw();
   }, function (e) { console.error(e); });
 }
-/* safety net every 15 s: the open orders straight from the server, and any order that left that list */
+/* safety net every 15 s: the open orders straight from the server, and any order that left that list.
+   While nothing is preparing, nothing is on the ready list and no order came in the last 20 minutes (a quiet hour, the night)
+   it asks every 3 minutes: each ask costs at least one Firebase read, and the TV stays on all night */
+var pollAt = 0;
 setInterval(function () {
   if (!auth.currentUser || !S.online || S.day !== bizDay()) return;
+  var t = now(), busy = S.today.some(function (o) { return (o.prep === "open" && o.status !== "void") || t - (o.deliveredAt || o.ts || 0) < 20 * 60e3; });
+  if (!busy && t - pollAt < 180e3) return; pollAt = t;
   getDocs(query(collection(db, "orders"), where("day", "==", S.day), where("prep", "==", "open"))).then(function (q) {
     var ch = false, srv = {};
     q.docs.forEach(function (x) { var o = x.data(); srv[x.id] = 1; var i = S.today.findIndex(function (t) { return t.id === o.id; });

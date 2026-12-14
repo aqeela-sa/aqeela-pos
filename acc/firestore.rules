@@ -22,6 +22,7 @@ service cloud.firestore {
     function granted(page) { return may([page]); }
     function anyone() { return isAdmin() || isStaff() || isMember(); }
 
+    // «_u»: the change mark every write of AQ ACC carries (the devices keep the collections and read only what changed)
     // a field the update leaves as it was
     function same(k) { return request.resource.data.get(k, null) == resource.data.get(k, null); }
 
@@ -80,7 +81,7 @@ service cloud.firestore {
     match /acc_suppliers/{id}    { allow read: if anyone(); allow create, update: if isAdmin() || isStaff() || may(['suppliers', 'invoices', 'buy', 'guide']); allow delete: if isAdmin(); }
     match /acc_payments/{id}     { allow read: if anyone(); allow create, update: if isAdmin() || isStaff() || may(['suppliers', 'guide']); allow delete: if isAdmin(); }
     match /acc_attachments/{id}  { allow read: if anyone(); allow create, update: if isAdmin() || isStaff() || may(['invoices', 'buy', 'custody', 'sales', 'suppliers', 'guide']); allow delete: if isAdmin(); }
-    match /acc_bankTx/{id}       { allow read: if isAdmin() || isStaff() || isPartner() || may(['recon', 'accounting', 'reports', 'dashboard', 'daily', 'guide']); allow create: if isAdmin() || isStaff() || may(['recon']); allow update: if isAdmin() || ((isStaff() || may(['recon'])) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['label', 'note'])); allow delete: if isAdmin(); }
+    match /acc_bankTx/{id}       { allow read: if isAdmin() || isStaff() || isPartner() || may(['recon', 'accounting', 'reports', 'dashboard', 'daily', 'guide']); allow create: if isAdmin() || isStaff() || may(['recon']); allow update: if isAdmin() || ((isStaff() || may(['recon'])) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['label', 'note', '_u'])); allow delete: if isAdmin(); }
 
     // ---------- Accounting: pages the owner grants ----------
     match /acc_stockItems/{id}  { allow read: if anyone(); allow create, update: if isAdmin() || granted('stock'); allow delete: if isAdmin(); }
@@ -95,7 +96,7 @@ service cloud.firestore {
       allow update: if isAdmin()
         || (granted('payroll') && same('status') && same('approvedBy') && same('partnerOk'))
         || (isPartner() && resource.data.get('status', '') == 'بانتظار الشريك' && request.resource.data.get('status', '') == 'معتمد'
-            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'partnerOk', 'partnerAt', 'by', 'updatedAt', 'history']));
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'partnerOk', 'partnerAt', 'by', 'updatedAt', 'history', '_u']));
       allow delete: if isAdmin();
     }
     // human resources: attendance, the weekly rota, leaves, and discipline / rewards / reviews — with the page «الموارد البشرية»
@@ -130,7 +131,7 @@ service cloud.firestore {
       allow update: if isAdmin()
         || (may(['kitchen', 'ops', 'buy']) && (same('approvedBy') || request.resource.data.get('approvedBy', '') == '')
                                             && (same('partnerOk') || request.resource.data.get('partnerOk', '') == ''))
-        || (isPartner() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['partnerOk', 'partnerAt', 'by', 'updatedAt', 'history']));
+        || (isPartner() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['partnerOk', 'partnerAt', 'by', 'updatedAt', 'history', '_u']));
       allow delete: if isAdmin();
     }
 
