@@ -1295,10 +1295,30 @@ function posImpOk(ex){
   if (!(isStaff() && staffSees("sales"))) return false;
   return !ex || ex.deleted || creatorOf(ex) === (S.uid || "-");
 }
+/* ---------- a reconciliation day started by someone else (the manager) ----------
+   The day's sheet is shared: the manager may enter the bank balance, the employee the cash count. An employee may complete
+   such a day — fill what is still empty and approve what is not approved yet — but never change or clear what the other
+   person entered or approved. A cash count already approved also fixes the deposit and the withdrawal (they move the cash);
+   a bank match already approved fixes them too, with the adjustments and the bank balance. */
+const RC_F = {actualCash:"#r_ac", actualBank:"#r_ab", deposit:"#r_dep", withdraw:"#r_wd", adjust:"#r_adj", notes:"#r_notes", cashApproved:"#r_capr", bankApproved:"#r_bapr"};
+function reconLocks(rc){
+  if (!isStaff() || !rc || rc.deleted || creatorOf(rc) === (S.uid || "-")) return null;
+  const L = new Set(Object.keys(RC_F).filter(k => k === "cashApproved" || k === "bankApproved" ? !!rc[k] : has(rc[k])));
+  if (rc.cashApproved) ["actualCash", "deposit", "withdraw"].forEach(k => L.add(k));
+  if (rc.bankApproved) ["actualBank", "deposit", "withdraw", "adjust"].forEach(k => L.add(k));
+  return L;
+}
+/* the employee's save keeps every locked field exactly as it was (and the approved differences with it) */
+function reconFillOk(ex, data){
+  const L = reconLocks(ex); if (!L) return false;
+  const same = (a, b) => (has(a) ? a : null) === (has(b) ? b : null) || (typeof a === "boolean" || typeof b === "boolean") && !!a === !!b;
+  return [...L].every(k => same(ex[k], data[k])) && (!ex.cashApproved || data.cashApprovedDiff === ex.cashApprovedDiff) && (!ex.bankApproved || data.bankApprovedDiff === ex.bankApprovedDiff);
+}
 function recWrite(coll, id, data, action, msg){
   const ex = findRaw(coll, id);
-  /* a data-entry employee may change or delete only what she entered herself */
-  if (isStaff() && coll !== "purchaseOrders" && !(coll === "payroll" && typeof isPartnerU === "function" && isPartnerU()) && ex && creatorOf(ex) !== (S.uid || "-")){ toast("هذه الحركة سجّلها شخص آخر، لا يمكنك تعديلها أو حذفها. اطلب من المدير تعديلها."); return Promise.resolve(false); }
+  /* a data-entry employee may change or delete only what she entered herself (a reconciliation day: she may complete it) */
+  if (isStaff() && coll !== "purchaseOrders" && !(coll === "payroll" && typeof isPartnerU === "function" && isPartnerU()) && ex && creatorOf(ex) !== (S.uid || "-")
+      && !(coll === "recon" && !action && reconFillOk(ex, data))){ toast("هذه الحركة سجّلها شخص آخر، لا يمكنك تعديلها أو حذفها. اطلب من المدير تعديلها."); return Promise.resolve(false); }
   const act = action || (ex && !ex.deleted ? "edit" : "create");
   const lr = lockReason(coll, id, ex, data, act);
   if (lr){ toast(`${lr}، لا يمكن الإضافة أو التعديل أو الحذف فيه.${S.canEdit ? " افتحه من الإعدادات ← إقفال الأشهر إذا احتجت." : " اطلب من المدير فتحه."}`); return Promise.resolve(false); }
@@ -2187,7 +2207,14 @@ function openRecon(d){
       return box("bank", "تفاصيل «مصروفات وعهد» من البنك", fee, row ? r2(n(row.bankOut)) : null, true) + box("cash", "تفاصيل المصروفات والعهد من الخزنة", 0, null, false); })()}
     <div class="actions"><button class="btn" type="submit" ${S.canWrite?"":"disabled"}>حفظ</button><button class="btn ghost" type="button" id="r_close">إغلاق</button></div>
   </form>`;
-  $("#modal").classList.add("open"); setTimeout(()=>$("#r_ac").focus(),50);
+  /* a day the manager started: what the manager entered or approved is shown and locked, the rest stays open to complete */
+  const locks = reconLocks(rc);
+  if (locks){
+    locks.forEach(k => { const e = $(RC_F[k]); if (e){ e.disabled = true; e.title = "أدخله المدير — لا يمكن تغييره"; } });
+    const who = (S.profiles && S.profiles.get && S.profiles.get(creatorOf(rc))?.name) || "المدير";
+    $("#fr .fields").insertAdjacentHTML("beforebegin", `<div class="note">بدأ <b>${esc(who)}</b> مطابقة هذا اليوم: ما أدخله أو اعتمده مقفل، ويمكنك إكمال الخانات الفارغة واعتماد ما لم يُعتمد بعد.</div>`);
+  }
+  $("#modal").classList.add("open"); setTimeout(() => { const f = [...$("#fr").querySelectorAll("input:not([disabled])")][0]; f && f.focus(); }, 50);
   $("#r_close").onclick = closeModal;
   /* a line opens its invoice or custody entry */
   $("#fr").querySelectorAll("tr[data-go]").forEach(tr => tr.onclick = () => { const [k, id] = tr.dataset.go.split(":"); closeModal(); if (k === "inv"){ location.hash = "#invoices"; setTimeout(() => S.loadInv && S.loadInv(id), 400); } else { location.hash = "#custody"; setTimeout(() => S.loadCus && S.loadCus(id), 400); } });
@@ -2198,9 +2225,13 @@ function openRecon(d){
     if (data.bankApproved && data.actualBank == null && !(row && row.stmt)){ toast("لا يمكن اعتماد مطابقة البنك بدون رصيد فعلي أو كشف حساب لهذا اليوم"); return; }
     /* keep the difference each approval accepts, worked out with the figures of this form */
     if (row){ const dep = n(data.deposit), wd = n(data.withdraw), adj = n(data.adjust);
-      if (data.cashApproved){ const ce = r2(row.cOpen + row.cSales - row.cPurch - row.cCus - dep + wd), cc = S.settings.countBeforeSales ? r2(ce - row.cSales) : ce; data.cashApprovedDiff = r2(n(data.actualCash) - cc); }
-      if (data.bankApproved){ const be = r2(row.bOpen + row.bankIn - row.bankOut + (dep - wd) + adj), ab = data.actualBank != null && !(row.stmt && row.ab != null && !has(rc.actualBank)) ? n(data.actualBank) : row.ab;
+      /* an approval the manager already made keeps its difference as approved */
+      if (locks && locks.has("cashApproved")) data.cashApprovedDiff = rc.cashApprovedDiff;
+      else if (data.cashApproved){ const ce = r2(row.cOpen + row.cSales - row.cPurch - row.cCus - dep + wd), cc = S.settings.countBeforeSales ? r2(ce - row.cSales) : ce; data.cashApprovedDiff = r2(n(data.actualCash) - cc); }
+      if (locks && locks.has("bankApproved")) data.bankApprovedDiff = rc.bankApprovedDiff;
+      else if (data.bankApproved){ const be = r2(row.bOpen + row.bankIn - row.bankOut + (dep - wd) + adj), ab = data.actualBank != null && !(row.stmt && row.ab != null && !has(rc.actualBank)) ? n(data.actualBank) : row.ab;
         if (ab != null) data.bankApprovedDiff = r2(ab - be); } }
+    if (locks){ if (locks.has("cashApproved")) data.cashApprovedDiff = rc.cashApprovedDiff; if (locks.has("bankApproved")) data.bankApprovedDiff = rc.bankApprovedDiff; }
     const empty = ["actualCash","actualBank","deposit","withdraw","adjust","appTransfer"].every(k => data[k] == null) && !data.notes && !data.cashApproved && !data.bankApproved;
     const ok = empty ? await archive("recon", d, "تم مسح المطابقة") : await recWrite("recon", d, data, null, "تم حفظ المطابقة");
     if (ok) closeModal();
