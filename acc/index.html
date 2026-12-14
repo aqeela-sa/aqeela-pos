@@ -6453,10 +6453,10 @@ function bankStmt(){
   { const open = [];
     sorted.forEach(t => { const amt = r2(n(t.cr) || n(t.dr)), dir = n(t.cr) > 0 ? 1 : -1;
       if (t.kind === "mada" || t.kind === "card" || t.kind === "fee" || !amt) return;
-      if (t.label === BT_TRANSIT){ const i = open.findIndex(x => x.amt === amt && x.dir === -dir && x.auto && daysBetween(x.date, t.date) <= 45);
+      if (t.label === BT_TRANSIT){ const i = open.findIndex(x => x.amt === amt && x.dir === -dir && x.auto && btGap(x.date, t.date) <= 45);
         if (i >= 0) open.splice(i, 1); else open.push({amt, dir, date:t.date, auto:true}); trans.set(t.id, "label"); return; }
       if (t.label) return;
-      const i = open.findIndex(x => x.amt === amt && x.dir === -dir && daysBetween(x.date, t.date) <= 45);
+      const i = open.findIndex(x => x.amt === amt && x.dir === -dir && btGap(x.date, t.date) <= 45);
       if (i >= 0){ open.splice(i, 1); trans.set(t.id, "auto"); } }); }
   sorted.forEach(t => {
     const o = by.get(t.date) || {gross:0, fee:0, net:0, atm:0, out:0, in:0, trIn:0, trOut:0, bal:null, tx:[]};
@@ -6507,7 +6507,7 @@ function bankStmt(){
   return {by, lo, hi, from, delay, pending:r2(due - got), list:L, importedAt, trans};
 }
 const BT_TRANSIT = "تسوية خارجية مؤقتة";
-const daysBetween = (a, b) => Math.round((Date.parse(b + "T12:00:00Z") - Date.parse(a + "T12:00:00Z")) / 864e5);
+const btGap = (a, b) => Math.round((Date.parse(b + "T12:00:00Z") - Date.parse(a + "T12:00:00Z")) / 864e5);
 const bankCovers = (B, d) => !!(B && d >= B.from && d <= B.hi);
 function btEod(B, d){ return B && B.by.has(d) ? B.by.get(d).bal : null; }
 
