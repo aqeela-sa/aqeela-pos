@@ -577,3 +577,17 @@ details.cus[open] summary em{background:#EFF6FF}
 /* شريط «تحديث جديد» أثناء انشغال الكاشير بطلب */
 .updbar{position:fixed;left:50%;bottom:12px;transform:translateX(-50%);z-index:70;display:flex;align-items:center;gap:8px;padding:8px 16px;border-radius:999px;background:#1E3A8A;color:#fff;font-size:13.5px;font-weight:700;box-shadow:0 8px 24px rgba(16,24,40,.25);pointer-events:none}
 .updbar svg{width:16px;height:16px;fill:#fff}
+/* السيخ اليومي */
+.tchip.skw{display:inline-flex;align-items:center;gap:5px;cursor:pointer;border:1px solid #D4D4D8;background:#fff;color:#27272A;font-weight:600}
+.tchip.skw svg{width:16px;height:16px;fill:currentColor}
+.tchip.skw.ok{border-color:#BBF7D0;background:#F0FDF4;color:#166534}
+.tchip.skw.warn{border-color:#FDE68A;background:#FFFBEB;color:#92400E}
+.tchip.skw.bad,.tchip.skw.out{border-color:#FECACA;background:#FEF2F2;color:#B91C1C}
+.tchip.skw.bad{animation:skp 1.6s ease-in-out infinite}
+@keyframes skp{50%{box-shadow:0 0 0 4px rgba(220,38,38,.18)}}
+.sk-sg{margin-top:6px;display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px}
+.sk-acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+.btn.ghost.danger{color:#B91C1C;border-color:#FECACA}
+.sk-al{display:flex;gap:12px;align-items:flex-start;padding:14px;border-radius:14px;border:1px solid #FDE68A;background:#FFFBEB;color:#78350F;line-height:1.8}
+.sk-al.bad{border-color:#FECACA;background:#FEF2F2;color:#7F1D1D}
+.sk-al svg{width:28px;height:28px;flex:none;fill:currentColor}.sk-al b{display:block;font-size:17px}

@@ -3,6 +3,7 @@
    (عام، المطبخ، الكاشيرون)، تقارير بتجميع وترتيب وتصدير، الطلبات بتفاصيلها، الخصومات والإلغاءات، والورديات.
    تُحمَّل عند فتح اللوحة فقط، وتعتمد على دوال الكاشير عبر الكائن A. */
 
+import { SK_T, SK_KEYS, skCfg, skStatus, skDay, skFactor, skSuggest } from "./skewer.js?v=1";
 let A, root, ro, st;
 const $ = s => root.querySelector(s), $$ = s => [...root.querySelectorAll(s)];
 const ls = { get: (k, d) => { try { const v = localStorage.getItem("cx_" + k); return v === null ? d : JSON.parse(v); } catch { return d; } }, set: (k, v) => { try { localStorage.setItem("cx_" + k, JSON.stringify(v)); } catch {} } };
@@ -64,10 +65,11 @@ const NAV = [
   { id: "compare", ic: "compare", t: "المقارنة" },
   { g: "reports", ic: "trend", t: "التقارير", items: [["sales", "المبيعات"], ["pays", "المدفوعات"], ["items", "تحليل القائمة"], ["hours", "المبيعات بالساعة"], ["disc", "الخصومات والإلغاءات"], ["shifts", "الورديات"]] },
   { id: "stock", ic: "bag", t: "المخزون" },
+  { id: "skewer", ic: "chef", t: "السيخ اليومي" },
   { id: "menu", ic: "food", t: "قائمة المنتجات" },
   { g: "admin", ic: "gear", t: "إدارة", items: [["staff", "الكاشيرون والرموز"], ["store", "الإيصال والإعدادات"], ["loyalty", "برنامج الولاء"], ["verify", "التحقق من إيصال"], ["viewers", "حسابات المتابعة"], ["account", "حسابي وكلمة المرور"]] },
 ];
-const TITLES = { viewers: "حسابات المتابعة", compare: "المقارنة", dash: "الملخص", orders: "الطلبات", customers: "العملاء", sales: "تقرير المبيعات", hours: "المبيعات بالساعة", pays: "تقرير المدفوعات", items: "تحليل القائمة", disc: "الخصومات والإلغاءات", shifts: "الورديات", stock: "المخزون — التغليف", menu: "قائمة المنتجات والأسعار", staff: "الكاشيرون والرموز", store: "الإيصال والإعدادات", loyalty: "برنامج الولاء", verify: "التحقق من إيصال", account: "حسابي" };
+const TITLES = { skewer: "السيخ اليومي", viewers: "حسابات المتابعة", compare: "المقارنة", dash: "الملخص", orders: "الطلبات", customers: "العملاء", sales: "تقرير المبيعات", hours: "المبيعات بالساعة", pays: "تقرير المدفوعات", items: "تحليل القائمة", disc: "الخصومات والإلغاءات", shifts: "الورديات", stock: "المخزون — التغليف", menu: "قائمة المنتجات والأسعار", staff: "الكاشيرون والرموز", store: "الإيصال والإعدادات", loyalty: "برنامج الولاء", verify: "التحقق من إيصال", account: "حسابي" };
 const PARENT = { viewers: "إدارة", sales: "التقارير", hours: "التقارير", pays: "التقارير", items: "التقارير", disc: "التقارير", shifts: "التقارير", staff: "إدارة", store: "إدارة", loyalty: "إدارة", verify: "إدارة", account: "إدارة" };
 
 export function mount(api, tab) {
@@ -1069,6 +1071,75 @@ PAGES.customers = async () => {
   draw();
 };
 /* ---------- برنامج الولاء: الإعداد والنتائج (المنطق نفسه في الكاشير: A.loyCalc) ---------- */
+/* ---------- السيخ اليومي (skewer.js) ----------
+   الإعداد (تفعيل، وقت الإغلاق، مدة التنبيه، من يسجّل، وأصناف اللحم والدجاج بجراماتها النيّئة)، وحالة السيخ في الوردية المفتوحة
+   الآن، وسجل الأيام: المشكوك والمتبقي (تالف) والاستهلاك ووقت النفاد وآخر طلب والساعات الضائعة والطلب المقدّر، والكمية المقترحة لغدٍ. */
+PAGES.skewer = async () => {
+  const c = skCfg(A.S.config?.skewer), items = (A.S.menu || []).filter(m => m.active !== false).sort((a, b) => (a.sort ?? 0) - (b.sort ?? 0));
+  const optT = (id) => { const t = c.items[id]?.t || ""; return `<option value="" ${!t ? "selected" : ""}>—</option>${SK_KEYS.map(k => `<option value="${k}" ${t === k ? "selected" : ""}>${SK_T[k]}</option>`).join("")}`; };
+  page(`<div id="skn">${loadingTable()}</div>
+    <div id="skh"></div>
+    <form class="cx-card cx-af" id="skf" autocomplete="off" style="margin-top:16px"><h3>الإعداد</h3>
+      <label class="cx-ck"><input type="checkbox" id="sk_on" ${c.on ? "checked" : ""}> تفعيل السيخ اليومي في الكاشير (نافذة الشك عند فتح الوردية، والعدّاد، والتنبيه، والمتبقي عند التقفيل)</label>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px">
+        <label>وقت الإغلاق<input class="cx-in" id="sk_cl" type="time" value="${esc(c.close)}"></label>
+        <label>التنبيه إذا كان سينفد قبل الإغلاق بأكثر من (دقيقة)<input class="cx-in" id="sk_ld" type="number" min="0" max="240" step="5" value="${c.lead}"></label>
+        <label>جرامات اللحم النيّئ للصنف (افتراضي)<input class="cx-in" id="sk_gm" type="number" min="10" max="1000" step="5" value="${c.defG.meat}"></label>
+        <label>جرامات الدجاج النيّئ للصنف (افتراضي)<input class="cx-in" id="sk_gc" type="number" min="10" max="1000" step="5" value="${c.defG.chicken}"></label></div>
+      <label>من يسجّل الشك (أسماء مفصولة بفاصلة)<input class="cx-in" id="sk_st" value="${esc(c.staff.join("، "))}"></label>
+      <h4 style="margin:10px 0 4px">أصناف اللحم والدجاج</h4>
+      <p class="cx-hint" style="margin:0 0 8px">حدّد لكل صنف (والإضافات مثل «زيادة لحم») نوعه، واكتب جراماته النيّئة إن كانت معروفة؛ وإن تُركت فارغة يُستخدم الافتراضي. لا يلزم أن تكون دقيقة: البرنامج يقارنها كل يوم بالاستهلاك الفعلي (المشكوك − المتبقي) ويصحّحها تلقائياً.</p>
+      <div class="cx-tcard" style="max-height:420px;overflow:auto"><table class="cx-t"><thead><tr><th>الصنف</th><th>النوع</th><th>جرام نيّئ</th></tr></thead><tbody>
+        ${items.map(m => `<tr><td>${esc(m.name)}</td><td><select class="cx-in" data-skt="${esc(m.id)}" style="min-width:90px">${optT(m.id)}</select></td>
+          <td><input class="cx-in" data-skg="${esc(m.id)}" type="number" min="0" max="2000" step="5" dir="ltr" style="width:110px" value="${c.items[m.id]?.g ?? ""}" placeholder="افتراضي"></td></tr>`).join("")}</tbody></table></div>
+      <div class="cx-aact"><button class="cx-btn pri" type="submit" id="sk_s">حفظ</button></div></form>`, { sub: "كمية اللحم والدجاج المشكوكة كل يوم، ومتى نفدت، والكمية المقترحة — من الكاشير مباشرة" });
+  $("#skf").onsubmit = async e => { e.preventDefault();
+    const it = {}; $$("[data-skt]").forEach(s => { if (!s.value) return; const id = s.dataset.skt, g = +root.querySelector(`[data-skg="${CSS.escape(id)}"]`).value;
+      it[id] = { t: s.value, ...(g > 0 ? { g } : {}) }; });
+    const v = { on: $("#sk_on").checked, close: $("#sk_cl").value || "01:00", lead: Math.max(0, Math.round(+$("#sk_ld").value || 0)),
+      defG: { meat: +$("#sk_gm").value || 150, chicken: +$("#sk_gc").value || 150 }, staff: $("#sk_st").value.split(/[,،]/).map(x => x.trim()).filter(Boolean), items: it };
+    if (v.on && !Object.keys(it).length) return A.toast("حدّد أصناف اللحم والدجاج أولاً", true);
+    $("#sk_s").disabled = true;
+    try { await A.F.updateDoc(A.D("config", "main"), { skewer: v, updatedAt: Date.now() }); A.S.config = { ...A.S.config, skewer: v }; A.toast("تم الحفظ ✓"); PAGES.skewer(); }
+    catch (err) { $("#sk_s").disabled = false; A.toast("تعذّر الحفظ: " + (err.code || err.message), true); } };
+  if (!c.on) { $("#skn").innerHTML = `<div class="cx-note">السيخ اليومي غير مفعّل. حدّد أصناف اللحم والدجاج في الإعداد بالأسفل ثم فعّله.</div>`; return; }
+  /* history: the closed shifts of the last 35 days */
+  let H; try { const R = await A.days.range(A.addDays(A.bizDay(), -35), A.addDays(A.bizDay(), -1)), by = new Map();
+    R.orders.forEach(o => { if (o.shiftId) (by.get(o.shiftId) || by.set(o.shiftId, []).get(o.shiftId)).push(o); });
+    const rows = R.shifts.filter(s => s.status === "closed" && !s.test && s.sk).sort((a, b) => (a.openedAt || 0) - (b.openedAt || 0)).map(s => skDay(s, by.get(s.id) || [], c));
+    H = { rows, f: { meat: skFactor(rows, "meat"), chicken: skFactor(rows, "chicken") } }; }
+  catch (e) { $("#skn").innerHTML = errBox(e); return; }
+  if (st.page !== "skewer") return;
+  /* now: the open shifts (their orders, a few reads) */
+  let now = "";
+  try { const os = (await A.F.getDocs(A.F.query(A.C("shifts"), A.F.where("status", "==", "open")))).docs.map(d => ({ id: d.id, ...d.data() })).filter(s => !s.test);
+    for (const sh of os) {
+      if (!sh.sk) { now += `<div class="cx-note" style="margin-bottom:10px">الوردية المفتوحة منذ <span class="num">${tm(sh.openedAt)}</span> لم يُسجَّل فيها السيخ بعد.</div>`; continue; }
+      const O = (await A.F.getDocs(A.F.query(A.C("orders"), A.F.where("shiftId", "==", sh.id)))).docs.map(d => d.data()), x = skStatus(sh, O, c, Date.now(), H.f);
+      now += `<div class="cx-skg">${SK_KEYS.map(t => { const s = x[t], cls = s.state === "ok" ? "ok" : s.state === "warn" ? "warn" : s.state === "none" ? "" : "bad";
+        return `<div class="cx-card cx-skc ${cls}"><div class="cx-skh"><b>${SK_T[t]}</b><span class="cx-tag ${cls === "ok" ? "ok" : cls ? "bad" : ""}">${s.state === "none" ? "لم يُشكّ" : s.state === "out" ? `نفد ${s.out ? tm(s.out) : ""}` : s.state === "ok" ? "يكفي حتى الإغلاق" : `ينفد ${tm(s.eta)}`}</span></div>
+          <div class="cx-skbar"><i style="width:${Math.round(s.pct * 100)}%"></i></div>
+          <div class="cx-skn"><span>المشكوك <b class="num">${nf(s.loaded, 1)}</b> كجم</span><span>المتبقي تقديرياً <b class="num">${nf(s.left, 1)}</b> كجم</span>
+            <span>السرعة <b class="num">${nf(s.rate, 1)}</b> كجم/ساعة</span><span>آخر طلب <b class="num">${s.last ? tm(s.last) : "—"}</b></span></div></div>`; }).join("")}</div>
+        <p class="cx-hint" style="margin:6px 0 0">سجّله ${esc(sh.sk.by || "")} الساعة <span class="num">${tm(sh.sk.at)}</span>${(sh.sk.alerts || []).length ? ` · التنبيهات: ${sh.sk.alerts.map(a => `${SK_T[a.t]} <span class="num">${tm(a.at)}</span>`).join("، ")}` : ""}</p>`;
+    }
+    if (!os.length) now = `<div class="cx-note">لا توجد وردية مفتوحة الآن.</div>`;
+  } catch (e) { now = errBox(e); }
+  const tmr = A.addDays(A.bizDay(), 1), dow = new Date(tmr + "T12:00:00").getDay(), sg = SK_KEYS.map(t => [t, skSuggest(H.rows, t, dow)]);
+  $("#skn").innerHTML = `<h3 style="margin:0 0 10px">الآن</h3>${now}
+    <div class="cx-card cx-af" style="margin-top:12px"><h3>المقترح لـ ${dLab(tmr)}</h3><p style="margin:0;line-height:2">${sg.map(([t, s]) => s ? `${SK_T[t]}: <b class="num">${s.kg}</b> كجم <span class="cx-hint">(متوسط الطلب ${s.sameDay ? "في نفس يوم الأسبوع" : "في آخر الأيام"}: <span class="num">${s.avg}</span> كجم من <span class="num">${s.n}</span> ${s.n > 2 ? "أيام" : "يوم"})</span>` : `${SK_T[t]}: <span class="cx-hint">يظهر بعد تسجيل أيام كاملة (الشك والمتبقي)</span>`).join("<br>")}</p>
+      <p class="cx-hint" style="margin:6px 0 0">الكيلو الفعلي مقابل الجرامات المحددة: لحم ×<span class="num">${nf(H.f.meat)}</span> · دجاج ×<span class="num">${nf(H.f.chicken)}</span> — أكثر من 1 يعني استهلاكاً أكبر من المحدد (حجم الساندويتش أو هدر).</p></div>`;
+  const R = [...H.rows].reverse();
+  table("#skh", "skewer", [
+    { k: "day", t: "اليوم", f: r => `<b>${dLab(r.day)}</b><br><small class="cx-hint">${esc(r.by)}</small>`, x: r => r.day },
+    ...SK_KEYS.flatMap(t => [
+      { k: t + "l", t: `${SK_T[t]}: المشكوك`, num: 1, sv: r => r[t].loaded, f: r => `<span class="num">${nf(r[t].loaded, 1)}</span>`, x: r => r[t].loaded },
+      { k: t + "w", t: "المتبقي (تالف)", num: 1, sv: r => r[t].left ?? -1, f: r => r[t].left == null ? "—" : `<span class="num">${nf(r[t].left, 1)}</span>`, x: r => r[t].left },
+      { k: t + "o", t: "نفد / آخر طلب", f: r => r[t].ranOut ? `<span class="cx-tag bad">نفد ${tm(r[t].end)}</span>${r[t].lostMin ? `<br><small class="cx-hint">قبل الإغلاق <span class="num">${nf(r[t].lostMin / 60, 1)}</span> ساعة</small>` : ""}` : r[t].last ? `<span class="num">${tm(r[t].last)}</span>` : "—", x: r => r[t].end ? tm(r[t].end) : "" },
+      { k: t + "d", t: "الطلب المقدّر", num: 1, sv: r => r[t].demand ?? -1, f: r => r[t].demand == null ? "—" : `<span class="num">${nf(r[t].demand, 1)}</span>`, x: r => r[t].demand }])],
+    R, { sort: "day", pageSize: 40, title: "سجل الأيام", empty: "لا توجد أيام مكتملة بعد: تظهر بعد تقفيل أول وردية سُجّل فيها السيخ." });
+};
+
 PAGES.loyalty = async () => {
   const c = A.loyCfg();
   page(`<div class="cx-agrid"><form class="cx-card cx-af" id="lyf" autocomplete="off"><h3>إعداد البرنامج</h3>

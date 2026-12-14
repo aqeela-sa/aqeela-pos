@@ -392,3 +392,12 @@ a.cx-ni{text-decoration:none;box-sizing:border-box}
 .cx-lyf.lv2{border-color:#FECACA;background:#FEF2F2}.cx-lyf.lv1{border-color:#FDE68A;background:#FFFBEB}
 .cx-lyf[role=button]{cursor:pointer}.cx-lyf[role=button]:hover{filter:brightness(.98)}
 .cx-lyf>span:last-child{flex-basis:100%;color:#3F3F46}
+/* السيخ اليومي */
+.cx-skg{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px}
+.cx-skc{padding:14px 16px;border:1px solid #E4E4E7}
+.cx-skc.ok{border-color:#BBF7D0}.cx-skc.warn{border-color:#FDE68A;background:#FFFBEB}.cx-skc.bad{border-color:#FECACA;background:#FEF2F2}
+.cx-skh{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px}.cx-skh b{font-size:17px}
+.cx-skbar{height:10px;border-radius:6px;background:#F4F4F5;overflow:hidden;margin-bottom:10px}
+.cx-skbar i{display:block;height:100%;background:#16A34A;border-radius:6px}
+.cx-skc.warn .cx-skbar i{background:#D97706}.cx-skc.bad .cx-skbar i{background:#DC2626}
+.cx-skn{display:grid;grid-template-columns:1fr 1fr;gap:4px 12px;font-size:13.5px;color:#52525B}.cx-skn b{color:#18181B}

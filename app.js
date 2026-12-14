@@ -5,8 +5,9 @@ import * as F from "./fb.js";
 import { firebaseConfig } from "./firebase-config.js";
 import { orderDays } from "./ordcache.js?v=1";
 import { loyCalc as loyCalcCore } from "./loycalc.js?v=1";
+import { SK_T, SK_KEYS, skCfg, skStatus, skDay, skFactor, skSuggest } from "./skewer.js?v=1";
 
-const VERSION = "2.21.2";
+const VERSION = "2.22.0";
 /* the screen language (per device): Arabic or English; the receipt and kitchen ticket stay Arabic */
 const isEn = () => !!(window.aqLang && window.aqLang() === "en");
 const langLink = id => `<button type="button" class="link" id="${id}" data-noi18n style="color:var(--mut);font-size:14px">${isEn() ? "العربية" : "English"}</button>`;
@@ -235,7 +236,9 @@ function route() {
   if (!S.routedOnce) { S.routedOnce = true; if (isAdmin() && !S.shift && matchMedia("(max-width: 700px)").matches) return openAdmin(); }
   const c = S.cashier && S.config.cashiers.find(x => x.id === S.cashier.id && x.active);
   if (!c) { S.cashier = null; ls.set("cashier", null); }
-  if (S.view === "pos" && S.cashier && S.shift) { drawMenu(); drawCart(); drawTop(); return; }
+  /* the skewer screen keeps what is being typed (a settings change must not redraw it) */
+  if (S.view === "skewer" && S.cashier && S.shift) { if (!skNeed()) render("pos"); return; }
+  if (S.view === "pos" && S.cashier && S.shift) { if (skNeed()) return render("skewer"); drawMenu(); drawCart(); drawTop(); return; }
   if (S.view === "pin" || !S.cashier) return render("pin");
   render(S.shift ? "pos" : "openshift");
 }
@@ -251,7 +254,8 @@ function render(view, msg) {
     <button class="btn ghost block" id="lo">تسجيل الخروج</button></div></div>`, $("#lo").onclick = () => F.signOut(auth);
   if (view === "pin") return drawPin();
   if (view === "admin") return openAdmin();
-  if (view === "pos") { if (!S.shift) return render("openshift"); return drawPos(); }
+  if (view === "pos") { if (!S.shift) return render("openshift"); if (skNeed()) return render("skewer"); return drawPos(); }
+  if (view === "skewer") return drawSkewerOpen();
   if (view === "openshift") return drawOpenShift();
   if (view === "kitchen") return drawKds();
   if (view === "board") return drawBoard();
@@ -403,7 +407,7 @@ function drawTop() {
 const prnChip = () => S.unprinted ? `<button class="tchip pbad" id="prx" title="${esc(S.unprinted.msg || "")}">${ic("print")}لم يُطبع <span class="num">${(S.unprinted.o.no ?? "")}</span></button>`
   : S.device.printMode === "epos" && S.printer?.err ? `<button class="tchip pbad" id="prc" title="${esc(S.printer.err)}">${ic("print")}الطابعة</button>`
   : S.device.printMode === "epos" && S.printer?.near ? `<button class="tchip pwarn" id="prc" title="ركّب لفة ورق جديدة قريباً">${ic("print")}الورق قارب على الانتهاء</button>` : "";
-const topBtns = np => { const nu = unpaidList().length; return `${S.device.test ? `<span class="tchip test">تجريبي</span>` : ""}${mgrOpen() ? `<span class="tchip test" title="الخصم والإلغاء والصرف بدون رمز المدير، وكلها تُسجَّل">صلاحيات التدريب مفتوحة</span>` : ""}${prnChip()}
+const topBtns = np => { const nu = unpaidList().length; return `${skChip()}${S.device.test ? `<span class="tchip test">تجريبي</span>` : ""}${mgrOpen() ? `<span class="tchip test" title="الخصم والإلغاء والصرف بدون رمز المدير، وكلها تُسجَّل">صلاحيات التدريب مفتوحة</span>` : ""}${prnChip()}
     <button class="tbtn ${nu ? "due" : ""}" id="unp" title="طلبات أُرسلت للمطبخ ولم تُدفع">${ic("clock")}<span class="tl">بانتظار الدفع</span>${nu ? `<b class="bd num">${nu}</b>` : ""}</button>
     <button class="tbtn ${np ? "hot" : ""}" id="prp" title="طلبات قيد التحضير">${ic("fire")}<span class="tl">قيد التحضير</span>${np ? `<b class="bd num">${np}</b>` : ""}</button>
     <button class="tbtn" id="ord" title="التقارير: المبيعات والطلبات والأصناف">${ic("dash")}<span class="tl">التقارير</span></button>
@@ -420,6 +424,7 @@ function bindTop(partial) {
   $("#me").onclick = e => cashierMenu(e.currentTarget);
   $("#ord").onclick = () => openReports(); $("#prp").onclick = openPrep; $("#unp").onclick = openUnpaid;
   $("#more").onclick = openMore;
+  $$("#top [data-sk]").forEach(b => b.onclick = skOpen);
   if ($("#prx")) $("#prx").onclick = async () => { $("#prx").disabled = true; await retryPrint(); if ($("#prx")) $("#prx").disabled = false; };
   if ($("#prc")) $("#prc").onclick = async () => { const r = await checkPrinter(true); toast(r === true ? "الطابعة جاهزة" : r, r !== true && !/قارب/.test(r)); };
 }
@@ -506,6 +511,8 @@ function addItem(id) {
   }
   drawCart(); drawMenu();
   const s = $(`[data-l="${S.cart.sel}"]`); s?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  /* the skewer of this item was marked as finished: say so before it is sold */
+  { const m = skC().items[id], o = m && S.shift?.sk?.out?.[m.t]; if (o) toast(`تنبيه: ${SK_T[m.t]} السيخ سُجّل أنه نفد الساعة ${hm(o)} — تأكد قبل البيع`, true); }
 }
 const lineTotal = l => r2(l.qty * (l.price + l.mods.reduce((s, m) => s + m.price, 0)));
 const subtotal = () => r2(S.cart.lines.reduce((s, l) => s + lineTotal(l), 0));
@@ -2083,12 +2090,126 @@ function cashOut() {
     saveShift(); toast(L.length > 1 ? `تم تسجيل ${L.length} بنود · ${m2(total())}` : "تم تسجيل الصرف"); openShift(); };
 }
 
+/* ================= السيخ اليومي (skewer.js) =================
+   يُفتح عند فتح الوردية: هاشم أو جنيد يسجّل كيلو اللحم وكيلو الدجاج المشكوك (نيّئ) — مع الكمية المقترحة من الأيام السابقة.
+   أثناء اليوم: شريحة أعلى الشاشة بما بقي تقديرياً ومتى ينفد، وتنبيه كبير إذا كان سينفد قبل الإغلاق بوقت (مرة لكل مستوى)،
+   وزر «إضافة سيخ» و«نفد الآن». عند التقفيل: المتبقي على السيخ (يُتلف). كل ذلك يُحفظ في الوردية (shifts/{id}.sk). */
+const skC = () => skCfg(S.config?.skewer);
+const skOn = () => !!skC().on;
+const skNeed = () => skOn() && !!S.shift && !S.shift.sk;
+let skHistC = null;
+/* the closed shifts of the last five weeks (from the days kept on this device), as history rows, and the learned factors */
+async function skHist(force) {
+  if (!force && skHistC && Date.now() - skHistC.t < 30 * 60e3) return skHistC.v;
+  const R = await days.range(addDays(bizDay(), -35), addDays(bizDay(), -1)), c = skC(), by = new Map();
+  R.orders.forEach(o => { if (o.shiftId) (by.get(o.shiftId) || by.set(o.shiftId, []).get(o.shiftId)).push(o); });
+  const rows = R.shifts.filter(s => s.status === "closed" && !s.test && s.sk).sort((a, b) => (a.openedAt || 0) - (b.openedAt || 0)).map(s => skDay(s, by.get(s.id) || [], c));
+  const v = { rows, f: { meat: skFactor(rows, "meat"), chicken: skFactor(rows, "chicken") } };
+  skHistC = { t: Date.now(), v }; return v;
+}
+const skNow = () => S.shift && S.shift.sk ? skStatus(S.shift, S.shiftOrders, skC(), Date.now(), skHistC?.v?.f) : null;
+const skStaff = () => [...new Set([...skC().staff, S.cashier?.name].filter(Boolean))];
+const skChip = () => { const st = skOn() && skNow(); if (!st) return "";
+  return SK_KEYS.filter(t => st[t].loaded || st[t].out).map(t => { const x = st[t];
+    const txt = x.state === "out" ? "نفد" : `~${m2(x.left).replace(/\.00$/, "")} كجم${x.state !== "ok" && x.eta ? ` · ينفد ${hm(x.eta)}` : ""}`;
+    return `<button class="tchip skw ${x.state}" data-sk="${t}" title="السيخ اليومي: ما بقي تقديرياً ومتى ينفد">${ic("fire")}${SK_T[t]} <span class="num">${txt}</span></button>`; }).join(""); };
+
+function drawSkewerOpen() {
+  const c = skC(), dow = new Date(bizDay() + "T12:00:00").getDay(), now = Date.now();
+  $("#app").innerHTML = `${S.device.test ? `<div class="testbar">وضع تجريبي — الطلبات لا تُحسب في المبيعات</div>` : ""}<div class="center"><div class="panel" style="width:min(520px,100%)">
+    <div class="brand"><div class="logo">${ic("fire")}</div><h1>شكّ السيخ اليوم</h1><p>يسجّله ${esc(c.staff.join(" أو "))} قبل بدء البيع · <span class="num">${dmy(bizDay())}</span></p></div>
+    ${SK_KEYS.map(t => `<div class="f"><label for="sk_${t}">${SK_T[t]} — كيلو نيّئ قبل الشوي</label>
+      <input id="sk_${t}" type="number" inputmode="decimal" min="0" step="0.5" dir="ltr" placeholder="0">
+      <div class="sk-sg" id="sg_${t}"><span class="small muted">جارٍ حساب الكمية المقترحة…</span></div></div>`).join("")}
+    <div class="f"><label for="sk_by">سجّلها</label><select id="sk_by">${skStaff().map(n => `<option>${esc(n)}</option>`).join("")}</select></div>
+    <button class="btn block" id="sk_go">${ic("check")}حفظ وبدء البيع</button>
+    <p class="small muted" style="margin:12px 0 0;line-height:1.7">من مبيعات الكاشير يُعرف ما بقي على السيخ ومتى سينفد، ويصل تنبيه قبل النفاد بوقت لشكّ سيخ إضافي. عند تقفيل الوردية يُسجَّل المتبقي.</p></div></div>`;
+  const sg = {};
+  skHist().then(H => { SK_KEYS.forEach(t => { const s = skSuggest(H.rows, t, dow), b = $(`#sg_${t}`); if (!b) return; sg[t] = s ? s.kg : null;
+      b.innerHTML = s ? `<button type="button" class="btn ghost sm" data-sg="${t}">المقترح <b class="num">${s.kg}</b> كجم</button> <span class="small muted">متوسط طلب <span class="num">${s.n}</span> ${s.sameDay ? "أيام مماثلة (نفس يوم الأسبوع)" : "أيام أخيرة"}، وكان ينفد مبكراً أحياناً فحُسب ما كان سيُباع</span>`
+        : `<span class="small muted">يظهر المقترح بعد أيام من التسجيل (الكمية والمتبقي عند التقفيل)</span>`;
+      const bb = b.querySelector("[data-sg]"); if (bb) bb.onclick = () => { $(`#sk_${t}`).value = s.kg; }; }); })
+    .catch(() => SK_KEYS.forEach(t => { const b = $(`#sg_${t}`); if (b) b.innerHTML = `<span class="small muted">تعذّر حساب المقترح الآن</span>`; }));
+  $("#sk_go").onclick = () => {
+    const v = {}; for (const t of SK_KEYS) { const s = $(`#sk_${t}`).value; v[t] = s === "" ? 0 : Math.round(+s * 100) / 100; if (!(v[t] >= 0) || v[t] > 500) return toast(`كمية ${SK_T[t]} غير صحيحة`, true); }
+    if (!v.meat && !v.chicken && !confirm("لم تُسجَّل أي كمية. هل لم يُشكّ أي سيخ اليوم فعلاً؟")) return;
+    const by = $("#sk_by").value, at = Date.now();
+    S.shift.sk = { by, at, sug: { meat: sg.meat ?? null, chicken: sg.chicken ?? null }, out: {}, alerts: [],
+      ...Object.fromEntries(SK_KEYS.map(t => [t, { loads: v[t] > 0 ? [{ kg: v[t], at, by }] : [] }])) };
+    saveShift(); toast("تم تسجيل السيخ ✓"); render("pos");
+  };
+}
+function skOpen() {
+  const st = skNow(); if (!st) return; const c = skC();
+  const row = (lab, f) => `<tr><td>${lab}</td>${SK_KEYS.map(t => `<td class="n">${f(st[t], t)}</td>`).join("")}</tr>`;
+  const kg = v => `<span class="num">${m2(v).replace(/\.00$/, "")}</span> كجم`;
+  modal(`${mh("السيخ اليومي")}<div class="mdl-b">
+    <table class="t"><thead><tr><th></th>${SK_KEYS.map(t => `<th class="n">${SK_T[t]}</th>`).join("")}</tr></thead><tbody>
+      ${row("المشكوك اليوم", x => kg(x.loaded))}${row("المستهلك (تقديري)", x => kg(x.used))}${row("المتبقي (تقديري)", x => `<b>${kg(x.left)}</b>`)}
+      ${row("سرعة البيع الآن", x => x.rate ? `${kg(x.rate)} / ساعة` : "—")}
+      ${row("النفاد المتوقع", x => x.state === "out" ? `<span class="chip bad">نفد ${x.out ? hm(x.out) : ""}</span>` : x.eta ? `<span class="chip ${x.state === "ok" ? "ok" : x.state === "warn" ? "warn" : "bad"}">${hm(x.eta)}</span>` : "—")}
+      ${row("آخر طلب", x => x.last ? `<span class="num">${hm(x.last)}</span>` : "—")}</tbody></table>
+    <p class="small muted" style="margin:10px 0 0;line-height:1.7">الإغلاق <span class="num">${hm(st.meat.closeTs)}</span>. التقدير من مبيعات الكاشير وجرامات كل صنف، ويصبح أدق مع كل يوم يُسجَّل فيه المتبقي عند التقفيل.</p>
+    <div class="sk-acts">${SK_KEYS.map(t => `<button class="btn ghost" data-ska="${t}">${ic("add")}إضافة سيخ ${SK_T[t]}</button>${st[t].state === "out" ? "" : `<button class="btn ghost danger" data-sko="${t}">${ic("close")}نفد ${SK_T[t]} الآن</button>`}`).join("")}</div></div>
+    <div class="mdl-f"><button class="btn ghost" data-close>إغلاق</button></div>`, { wide: true });
+  $$("#ov [data-ska]").forEach(b => b.onclick = () => skAdd(b.dataset.ska));
+  $$("#ov [data-sko]").forEach(b => b.onclick = () => { const t = b.dataset.sko;
+    if (!confirm(`تسجيل أن ${SK_T[t]} السيخ نفد الآن؟ يُحفظ الوقت ويظهر للمدير.`)) return;
+    S.shift.sk.out = { ...(S.shift.sk.out || {}), [t]: Date.now() }; saveShift(); drawTop(); skOpen(); });
+}
+function skAdd(t, back) {
+  modal(`${mh(`إضافة سيخ ${SK_T[t]}`)}<div class="mdl-b">
+    <div class="f"><label for="ska">الكمية — كيلو نيّئ</label><input id="ska" type="number" inputmode="decimal" min="0" step="0.5" dir="ltr"></div>
+    <div class="f"><label for="skb">سجّلها</label><select id="skb">${skStaff().map(n => `<option>${esc(n)}</option>`).join("")}</select></div></div>
+    <div class="mdl-f"><button class="btn ghost" id="skx">رجوع</button><button class="btn" id="sko">حفظ</button></div>`);
+  setTimeout(() => $("#ska")?.focus(), 60);
+  $("#skx").onclick = () => back ? closeModal() : skOpen();
+  $("#sko").onclick = () => { const v = Math.round(+$("#ska").value * 100) / 100; if (!(v > 0) || v > 500) return toast("أدخل الكمية", true);
+    const k = S.shift.sk[t] || (S.shift.sk[t] = { loads: [] }); k.loads = [...(k.loads || []), { kg: v, at: Date.now(), by: $("#skb").value }];
+    /* a new skewer: it is no longer finished, and its alerts start again */
+    if (S.shift.sk.out?.[t]) { const o = { ...S.shift.sk.out }; delete o[t]; S.shift.sk.out = o; }
+    S.shift.sk.alerted = { ...(S.shift.sk.alerted || {}), [t]: "" };
+    saveShift(); drawTop(); toast(`أُضيف ${m2(v)} كجم ${SK_T[t]} ✓`); back ? closeModal() : skOpen(); };
+}
+/* the warning: once per level (will run out before closing → soon) for each skewer, never over another window */
+function skWatch() {
+  const st = skNow(); if (!st || $("#ov")) return;
+  for (const t of SK_KEYS) { const x = st[t], was = (S.shift.sk.alerted || {})[t] || "";
+    if (!(x.state === "warn" || x.state === "bad") || was === x.state || (was === "bad" && x.state === "warn")) continue;
+    S.shift.sk.alerted = { ...(S.shift.sk.alerted || {}), [t]: x.state };
+    S.shift.sk.alerts = [...(S.shift.sk.alerts || []), { t, state: x.state, at: Date.now(), eta: x.eta, left: x.left, by: S.cashier?.name || "" }];
+    saveShift();
+    modal(`${mh("تنبيه السيخ")}<div class="mdl-b"><div class="sk-al ${x.state}">${ic("fire")}<div><b>${SK_T[t]} السيخ سينفد حوالي الساعة <span class="num">${hm(x.eta)}</span></b>
+      <span>باقي تقريباً <span class="num">${m2(x.left).replace(/\.00$/, "")}</span> كجم · يُباع <span class="num">${m2(x.rate).replace(/\.00$/, "")}</span> كجم في الساعة · الإغلاق <span class="num">${hm(x.closeTs)}</span></span></div></div>
+      <p style="margin:12px 0 0;line-height:1.8">أبلغ <b>${esc(skC().staff.join(" أو "))}</b> الآن لشكّ سيخ إضافي قبل أن ينفد.</p></div>
+      <div class="mdl-f"><button class="btn ghost" data-close>تم الإبلاغ</button><button class="btn" id="skal">${ic("add")}إضافة سيخ ${SK_T[t]}</button></div>`);
+    $("#skal").onclick = () => skAdd(t, true);
+    return;
+  }
+}
+setInterval(() => { if (S.view === "pos" && S.shift?.sk && skOn()) { if (!skHistC) skHist().catch(() => {}); drawTop(); skWatch(); } }, 60e3);
+/* at the close: what is left on each skewer (thrown away) */
+function skLeftFlow() {
+  const st = skNow(), L = SK_KEYS.filter(t => st[t].loaded);
+  if (!L.length) { S.shift.sk.left = { meat: 0, chicken: 0 }; saveShift(); return closeShiftFlow(); }
+  modal(`${mh("تقفيل الوردية — المتبقي على السيخ")}<div class="mdl-b">
+    <p class="small muted" style="margin:0 0 12px;line-height:1.7">زِن ما بقي على كل سيخ قبل إتلافه واكتب الكيلو (صفر إذا نفد). يُحسب منه الاستهلاك الفعلي والهدر، ويتعلم البرنامج الكمية المناسبة لكل يوم.</p>
+    ${L.map(t => `<div class="f"><label for="skl_${t}">${SK_T[t]} المتبقي — كيلو (المشكوك اليوم <span class="num">${m2(st[t].loaded).replace(/\.00$/, "")}</span> · المتبقي تقديرياً <span class="num">${m2(st[t].left).replace(/\.00$/, "")}</span>)</label>
+      <input id="skl_${t}" type="number" inputmode="decimal" min="0" step="0.1" dir="ltr" value="${st[t].state === "out" ? "0" : ""}" placeholder="0"></div>`).join("")}</div>
+    <div class="mdl-f"><button class="btn ghost" data-close>إلغاء</button><button class="btn" id="skln">التالي</button></div>`);
+  $("#skln").onclick = () => { const left = { meat: 0, chicken: 0 };
+    for (const t of L) { const s = $(`#skl_${t}`).value; if (s === "") return toast(`اكتب المتبقي من ${SK_T[t]} (صفر إذا نفد)`, true);
+      const v = Math.round(+s * 100) / 100; if (!(v >= 0) || v > st[t].loaded + 0.001) return toast(`المتبقي من ${SK_T[t]} غير صحيح`, true); left[t] = v; }
+    S.shift.sk.left = left; S.shift.sk.leftAt = Date.now(); S.shift.sk.leftBy = S.cashier?.name || ""; saveShift(); closeShiftFlow(); };
+}
+
 /* التقفيل: 1) عدّ الدرج بالفئات (بدون رؤية المتوقع) 2) النتيجة والفرق 3) التأكيد والطباعة */
 function closeShiftFlow() {
   if (!S.shift) return;
   const up = unpaidList().filter(o => o.shiftId === S.shift.id);
   if (up.length) { modal(`${mh("لا يمكن تقفيل الوردية")}<div class="mdl-b"><p style="margin:0;line-height:1.8">يوجد <b class="num">${up.length}</b> ${up.length === 1 ? "طلب" : "طلبات"} أُرسلت للمطبخ ولم تُدفع (${up.map(o => `<span class="num">${(o.no ?? "")}</span>`).join("، ")}). ادفعها عند حضور العميل أو ألغها إن لم يحضر، ثم قفّل الوردية.</p></div>
       <div class="mdl-f"><button class="btn ghost" data-close>إغلاق</button><button class="btn" id="gou">${ic("clock")}عرض بانتظار الدفع</button></div>`); $("#gou").onclick = openUnpaid; return; } const q = {}; DENOMS.forEach(d => q[d] = "");
+  if (skOn() && S.shift.sk && !S.shift.sk.left) return skLeftFlow();
   const fm = shiftCalc(S.shift, S.shiftOrders).mode === "float";
   modal(`${mh(fm ? "تقفيل الوردية — عدّ العهدة" : "تقفيل الوردية — عدّ الدرج")}<div class="mdl-b">
     <p class="small muted" style="margin:0 0 12px;line-height:1.7">${fm ? "افصل كاش المبيعات في ظرف للمحاسب، ثم عُدّ <b>العهدة (الفكّة) التي تبقى في الدرج</b> فقط واكتب عدد كل فئة. كاش المبيعات يُحاسَب عليه مع المحاسب في المخالصة." : "عُدّ كل فئة في الدرج واكتب عددها. لا تكتب المبلغ المتوقع، اكتب الموجود فعلاً."}</p>
