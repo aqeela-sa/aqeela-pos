@@ -1141,7 +1141,9 @@ function ledger(){
     const bFee = cov ? bs.fee : 0;
     const bankIn = cards + n(s.transfer) + appIn;
     const bankOut = iv.bank + cu.bank + bFee;
-    const bankExp = r2(bOpen + bankIn - bankOut + (dep - wd) + adj);
+    /* money passing through the bank (not the restaurant's): in and out of the balance, nothing else */
+    const tr = cov ? r2(n(bs.trIn) - n(bs.trOut)) : 0;
+    const bankExp = r2(bOpen + bankIn - bankOut + (dep - wd) + adj + tr);
     const ac = has(rc.actualCash) ? n(rc.actualCash) : null;
     /* the statement's last day is usually partial: a balance typed after the statement was uploaded is newer, so it wins */
     const manualNewer = cov && d === BS.hi && has(rc.actualBank) && String(rc.updatedAt || "") > String(BS.importedAt || "");
@@ -1149,7 +1151,7 @@ function ledger(){
     /* when the drawer is counted before that day's sales (sales are entered the next day), the count is compared with the balance before them, and the day closes at count + that day's cash sales */
     const cAtCount = preCount ? r2(cashExp - n(s.cash)) : cashExp;
     rows.push({date:d, cOpen, cSales:n(s.cash), cPurch:iv.cash, cCus:cu.cash, dep, wd, cashExp, ac, cAtCount, cDiff: ac==null?null:r2(ac-cAtCount),
-      bOpen, bankIn, appIn, cardIn: bankIn - appIn, bankOut, bFee, stmt: cov, depwd:dep-wd, adj, bankExp, ab, bDiff: ab==null?null:r2(ab-bankExp), notes: rc.notes || ""});
+      bOpen, bankIn, appIn, cardIn: bankIn - appIn, bankOut, bFee, stmt: cov, depwd:dep-wd, adj, tr, bankExp, ab, bDiff: ab==null?null:r2(ab-bankExp), notes: rc.notes || ""});
     cOpen = ac != null ? r2(ac + (preCount ? n(s.cash) : 0)) : cashExp;
     bOpen = ab != null ? ab : bankExp;
   }
@@ -2153,8 +2155,8 @@ function renderReconList(){
     cols = W + `<col style="width:8%">`.repeat(6) + `<col style="width:9%"><col style="width:14.6%"><col style="width:13%">`;
     grp = `<tr class="grp"><th colspan="2"></th><th class="sep"></th><th colspan="2" class="g-in sep">داخل البنك</th><th colspan="3" class="g-out sep">خارج / تسويات</th><th colspan="3" class="g-res sep">الرصيد</th></tr>`;
     head = `<th>التاريخ</th><th>اليوم</th><th class="n sep">أول اليوم</th><th class="n sep">مدى وفيزا وتحويلات</th><th class="n">تحويلات التطبيقات</th><th class="n sep">مصروفات وعهد</th><th class="n">إيداع / سحب نقدي</th><th class="n">تسويات أخرى</th><th class="n sep">المتوقع</th><th class="n">الفعلي (كشف الحساب)</th><th class="n">الفرق</th>`;
-    body = rows.map(r => `<tr class="click ${r.date===t?"today":""}" data-d="${r.date}"><td class="num key">${dmy(r.date)}</td><td>${dayName(r.date)}</td><td class="n sep">${money(r.bOpen)}</td><td class="n sep">${z(r.cardIn)}</td><td class="n">${z(r.appIn)}</td><td class="n sep">${z(-r.bankOut)}</td><td class="n">${z(r.depwd)}</td><td class="n">${z(r.adj)}</td><td class="n sep"><b>${money(r.bankExp)}</b></td><td class="n">${act(r.ab)}</td><td class="n">${diff(r.bDiff)}${cumCell(r)}</td></tr>${noteRow(r)}`).join("");
-    foot = `<tr class="tot"><td colspan="2">إجمالي الفترة</td><td class="n sep">${money(first.bOpen)}</td><td class="n sep">${money(sum("cardIn"))}</td><td class="n">${money(sum("appIn"))}</td><td class="n sep">${money(-sum("bankOut"))}</td><td class="n">${money(sum("depwd"))}</td><td class="n">${money(sum("adj"))}</td><td class="n sep">${money(last.bankExp)}</td><td colspan="2"></td></tr>`;
+    body = rows.map(r => `<tr class="click ${r.date===t?"today":""}" data-d="${r.date}"><td class="num key">${dmy(r.date)}</td><td>${dayName(r.date)}</td><td class="n sep">${money(r.bOpen)}</td><td class="n sep">${z(r.cardIn)}</td><td class="n">${z(r.appIn)}</td><td class="n sep">${z(-r.bankOut)}</td><td class="n">${z(r.depwd)}</td><td class="n">${z(r2(r.adj + n(r.tr)))}${n(r.tr) ? `<div class="by">منها حوالة عابرة <span class="num">${fmt(r.tr)}</span></div>` : ""}</td><td class="n sep"><b>${money(r.bankExp)}</b></td><td class="n">${act(r.ab)}</td><td class="n">${diff(r.bDiff)}${cumCell(r)}</td></tr>${noteRow(r)}`).join("");
+    foot = `<tr class="tot"><td colspan="2">إجمالي الفترة</td><td class="n sep">${money(first.bOpen)}</td><td class="n sep">${money(sum("cardIn"))}</td><td class="n">${money(sum("appIn"))}</td><td class="n sep">${money(-sum("bankOut"))}</td><td class="n">${money(sum("depwd"))}</td><td class="n">${money(r2(sum("adj") + sum("tr")))}</td><td class="n sep">${money(last.bankExp)}</td><td colspan="2"></td></tr>`;
   }
   el.innerHTML = `<div class="grid g4" style="margin-bottom:14px">${tiles.map(([l,v,c]) => `<div class="kpi ${c}"><span class="l">${l}</span><span class="v num">${fmt(v)}</span></div>`).join("")}</div>
     ${lastAct ? `<div class="note" style="margin-bottom:14px">آخر ${cash?"جرد للخزنة":"كشف حساب"}: <b class="num">${dmy(lastAct.date)}</b> · الفعلي <b class="num">${fmt(cash?lastAct.ac:lastAct.ab)}</b> · فرق اليوم ${diff(cash?lastAct.cDiff:lastAct.bDiff)}</div>` : ""}
@@ -2899,6 +2901,7 @@ const ACC_STATIC = [
   ["2101","الموردون","liability","current"],
   ["2102","مصروفات مستحقة","liability","current"],
   ["2103","رواتب مستحقة","liability","current"],
+  ["2104","حوالات عابرة (أموال للغير)","liability","current"],
   ["2201","ضريبة القيمة المضافة - المخرجات","liability","current"],
   ["3201","جاري الشركاء","equity","current"],
   ["3301","الأرباح المبقاة","equity","retained"],
@@ -2988,6 +2991,8 @@ function accJournal(){
     if (delay > 0 && o.gross) add(d, "bank", "stl:" + d, `تسوية بطاقات البنك ${dmy(d)} (حسب الكشف)`, [{acc:"1102", dr:o.gross - o.posFee}, {acc:"5302", dr:o.posFee}, {acc:"1103", cr:o.gross}]);
     else if (o.posFee) add(d, "bank", "stl:" + d, `رسوم نقاط البيع ${dmy(d)} (حسب الكشف)`, [{acc:"5302", dr:o.posFee}, {acc:"1102", cr:o.posFee}]);
     const other = r2(o.fee - o.posFee); if (other > 0) add(d, "bank", "fee:" + d, `رسوم بنكية ${dmy(d)} (حسب الكشف)`, [{acc:"5302", dr:other}, {acc:"1102", cr:other}]);
+    if (n(o.trIn)) add(d, "bank", "trin:" + d, `حوالة عابرة واردة ${dmy(d)} (ليست إيراداً، تُحوَّل لاحقاً)`, [{acc:"1102", dr:o.trIn}, {acc:"2104", cr:o.trIn}]);
+    if (n(o.trOut)) add(d, "bank", "trout:" + d, `حوالة عابرة صادرة ${dmy(d)} (مقابل حوالة عابرة)`, [{acc:"2104", dr:o.trOut}, {acc:"1102", cr:o.trOut}]);
   }
   if (BSJ && delay > 0 && Math.abs(BSJ.pending) > 0.004){ const d = addDays(BSJ.hi, 1), v = BSJ.pending;
     add(d, "bank", "pend:" + d, `تحصيل متوقع لمبيعات بطاقات لم تظهر في الكشف بعد`, v > 0 ? [{acc:"1102", dr:v}, {acc:"1103", cr:v}] : [{acc:"1103", dr:-v}, {acc:"1102", cr:-v}]); }
@@ -4944,7 +4949,8 @@ const CF_GROUPS = [
   ["op", "vat",     "ضريبة القيمة المضافة (صافي)"],
   ["inv", "assets", "شراء معدات وتجهيزات"],
   ["fin", "capital","رأس مال مدفوع من الشريكين"],
-  ["fin", "draw",   "مسحوبات الشركاء"]];
+  ["fin", "draw",   "مسحوبات الشركاء"],
+  ["fin", "transit","أموال عابرة للغير (وارد − محوَّل)"]];
 function cfGroupOf(acc){
   const c = String(acc), base = c.split("-")[0], A = accOf(c) || {};
   if (["4101","1103","1105"].includes(c)) return "sales";
@@ -4959,6 +4965,7 @@ function cfGroupOf(acc){
   if (["1401","1402"].includes(c)) return "assets";
   if (base === "3101") return "capital";
   if (base === "3201" || c === "3301") return "draw";
+  if (c === "2104") return "transit";
   return "otherop";
 }
 /* which counts make up the «عجز/زيادة جرد» line, so the total can be traced day by day */
@@ -6438,9 +6445,23 @@ function bankStmt(){
   const L = btLive();
   if (!L.length) return null;
   const by = new Map(); let lo = "9999", hi = "";
-  L.slice().sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : n(a.seq) - n(b.seq)).forEach(t => {
-    const o = by.get(t.date) || {gross:0, fee:0, net:0, atm:0, out:0, in:0, bal:null, tx:[]};
-    if (t.kind === "mada" || t.kind === "card"){ o.gross += n(t.gross); o.fee += n(t.fee); o.net += n(t.cr); }
+  /* money passing through (حوالة عابرة): a movement marked «تسوية خارجية مؤقتة» — money that is not the restaurant's, received
+     to be sent on (or sent out to come back). It is no sale, no expense and no income: it moves the bank balance and a
+     transit account (2104) only, so the bank stays matched while the money is there. A movement out of exactly the same amount
+     within 45 days after an unmatched transit receipt (or the reverse) is taken as its other half unless it is marked otherwise. */
+  const trans = new Map(), sorted = L.slice().sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : n(a.seq) - n(b.seq));
+  { const open = [];
+    sorted.forEach(t => { const amt = r2(n(t.cr) || n(t.dr)), dir = n(t.cr) > 0 ? 1 : -1;
+      if (t.kind === "mada" || t.kind === "card" || t.kind === "fee" || !amt) return;
+      if (t.label === BT_TRANSIT){ const i = open.findIndex(x => x.amt === amt && x.dir === -dir && x.auto && daysBetween(x.date, t.date) <= 45);
+        if (i >= 0) open.splice(i, 1); else open.push({amt, dir, date:t.date, auto:true}); trans.set(t.id, "label"); return; }
+      if (t.label) return;
+      const i = open.findIndex(x => x.amt === amt && x.dir === -dir && daysBetween(x.date, t.date) <= 45);
+      if (i >= 0){ open.splice(i, 1); trans.set(t.id, "auto"); } }); }
+  sorted.forEach(t => {
+    const o = by.get(t.date) || {gross:0, fee:0, net:0, atm:0, out:0, in:0, trIn:0, trOut:0, bal:null, tx:[]};
+    if (trans.has(t.id)){ o.trIn = r2(n(o.trIn) + n(t.cr)); o.trOut = r2(n(o.trOut) + n(t.dr)); }
+    else if (t.kind === "mada" || t.kind === "card"){ o.gross += n(t.gross); o.fee += n(t.fee); o.net += n(t.cr); }
     else if (t.kind === "fee") o.fee += n(t.fee || t.dr);
     else if (t.kind === "atm") o.atm += n(t.dr); else if (t.kind === "out") o.out += n(t.dr); else if (t.kind === "in") o.in += n(t.cr);
     else { o.out += n(t.dr); o.in += n(t.cr); }
@@ -6483,8 +6504,10 @@ function bankStmt(){
   S.recon.forEach((r, d) => { if (r && r.bankApproved && d <= hi && d >= p0) p0 = addDays(d, 1); });
   if (delay > 0) for (let d = p0; d <= hi; d = addDays(d, 1)){ const s = S.sales.get(addDays(d, -delay)) || {}; due += n(s.mada) + n(s.visa); got += (by.get(d) || {}).gross || 0; }
   const importedAt = L.reduce((m, t) => (t.imported || "") > m ? t.imported : m, "");
-  return {by, lo, hi, from, delay, pending:r2(due - got), list:L, importedAt};
+  return {by, lo, hi, from, delay, pending:r2(due - got), list:L, importedAt, trans};
 }
+const BT_TRANSIT = "تسوية خارجية مؤقتة";
+const daysBetween = (a, b) => Math.round((Date.parse(b + "T12:00:00Z") - Date.parse(a + "T12:00:00Z")) / 864e5);
 const bankCovers = (B, d) => !!(B && d >= B.from && d <= B.hi);
 function btEod(B, d){ return B && B.by.has(d) ? B.by.get(d).bal : null; }
 
@@ -6573,9 +6596,9 @@ function renderBankStmt(el){
         <td class="n num">${fmt(x.progOut)}</td><td class="n num">${fmt(x.stOut)}${x.o.in ? `<div class="by">+ وارد ${fmt(x.o.in)}</div>` : ""}</td><td class="n">${btDiff(-x.outDiff)}</td>
         <td class="n num">${x.o.bal == null ? "—" : fmt(x.o.bal)}</td><td class="n">${x.driven && x.r.bDiff != null ? btDiff(x.r.bDiff) : "—"}</td></tr>`).join("")}</tbody></table></div>
       <p class="small muted" style="margin:8px 2px 0">«فرق التسوية»: الفرق بين مبيعات البطاقات المسجلة وما أودعه البنك ذلك اليوم قبل الرسوم؛ غالباً توقيت (تسوية الفيزا والماستر تتم 9 مساءً، ودفعات مدى حسب إغلاق الجهاز) ويتعادل على عدة أيام. «الفرق» في المدفوعات = المسجّل في البرنامج − ما خرج فعلاً من البنك: الموجب يعني أن جزءاً مما سُجّل دُفع من مصدر آخر أو لم يُسحب بعد، والسالب يعني أن البنك أخرج مبلغاً غير مسجّل في البرنامج. مدفوعات البرنامج تشمل الفواتير والعهد والرواتب والسحب للخزنة.</p></div>
-    <div class="card"><h3 style="margin:0 0 6px">السحب والحوالات <span class="small muted" style="font-weight:400">· تصنيف كل حركة للتوثيق، ولا يغيّر الحسابات</span></h3>
+    <div class="card"><h3 style="margin:0 0 6px">السحب والحوالات <span class="small muted" style="font-weight:400">· التصنيف للتوثيق، إلا «${BT_TRANSIT}»: مال عابر ليس للمطعم، لا يدخل المبيعات ولا الأرباح، ويُطابَق به رصيد البنك حتى يخرج (ويُربط تلقائياً بالحوالة المعاكسة بنفس المبلغ خلال 45 يوماً)</span></h3>
       <div class="tw"><table><thead><tr><th>التاريخ</th><th>النوع</th><th>الطرف / الوقت</th><th class="n">المبلغ</th><th>التصنيف</th><th>ملاحظة</th></tr></thead><tbody>
-      ${ext.map(t => `<tr><td class="num">${dmy(t.date)}</td><td>${BT_KIND[t.kind]}</td><td class="small">${esc(t.party || t.when || "")}</td><td class="n num ${t.kind === "in" ? "pos" : ""}">${t.kind === "in" ? "+" : "−"}${fmt(t.dr || t.cr)}</td>
+      ${ext.map(t => `<tr><td class="num">${dmy(t.date)}</td><td>${BT_KIND[t.kind]}</td><td class="small">${esc(t.party || t.when || "")}${B.trans.get(t.id) === "auto" ? ` <span class="chip info">حوالة عابرة · رُبطت تلقائياً</span>` : ""}</td><td class="n num ${t.kind === "in" ? "pos" : ""}">${t.kind === "in" ? "+" : "−"}${fmt(t.dr || t.cr)}</td>
         <td><select data-btl="${t.id}" ${S.canEdit ? "" : "disabled"}><option value="">— اختر —</option>${(t.kind === "in" ? BT_LABELS_IN : BT_LABELS_OUT).map(l => `<option ${t.label === l ? "selected" : ""}>${l}</option>`).join("")}</select></td>
         <td><input data-btn="${t.id}" value="${esc(t.note || "")}" placeholder="مثلاً: دفع فواتير ملحمة الريان" ${S.canEdit ? "" : "disabled"}></td></tr>`).join("")}</tbody></table></div></div>
     <details class="card"><summary><b>كل حركات الكشف</b> <span class="small muted">(${B.list.length})</span></summary>
