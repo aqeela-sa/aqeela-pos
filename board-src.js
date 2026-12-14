@@ -123,3 +123,22 @@ onAuthStateChanged(auth, function (u) {
   S.unsub.push(onSnapshot(doc(db, "config", "main"), function (s) { var had = !!S.config; S.config = s.exists() ? s.data() : {}; if (!had) { drawShell(); } watchDay(); draw(); },
     function (e) { drawLogin("تعذّر قراءة الإعدادات: " + (e.code || e.message)); }));
 });
+
+/* Updates itself: every 3 minutes the TV reads the published page; when it names a newer board.js it reloads with a fresh
+   address, so a TV left on for days never stays on an old copy (the order list comes back by itself after the reload). */
+(function () {
+  var mine = (function () { var s = document.querySelector('script[src*="board.js"]'); return s ? s.getAttribute("src") : ""; })();
+  function check() {
+    if (!navigator.onLine || !window.fetch) return;
+    fetch("board.html?u=" + Date.now(), { cache: "no-store" }).then(function (r) { return r.ok ? r.text() : ""; }).then(function (h) {
+      var m = h.match(/src="(board\.js\?v=[^"]+)"/);
+      if (!m || !mine || m[1] === mine) return;
+      var last = 0; try { last = +sessionStorage.getItem("aq-board-upd") || 0; } catch (e) {}
+      if (Date.now() - last < 300000) return;
+      try { sessionStorage.setItem("aq-board-upd", String(Date.now())); } catch (e) {}
+      var q = location.search.replace(/([?&])r=[^&]*&?/, "$1").replace(/[?&]$/, "");
+      location.replace(location.pathname + (q ? q + "&" : "?") + "r=" + Date.now().toString(36) + location.hash);
+    })["catch"](function () {});
+  }
+  setInterval(check, 180000); setTimeout(check, 30000);
+})();

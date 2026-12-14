@@ -6,7 +6,7 @@ import { firebaseConfig } from "./firebase-config.js";
 import { orderDays } from "./ordcache.js?v=1";
 import { loyCalc as loyCalcCore } from "./loycalc.js?v=1";
 
-const VERSION = "2.21.0";
+const VERSION = "2.21.1";
 /* the screen language (per device): Arabic or English; the receipt and kitchen ticket stay Arabic */
 const isEn = () => !!(window.aqLang && window.aqLang() === "en");
 const langLink = id => `<button type="button" class="link" id="${id}" data-noi18n style="color:var(--mut);font-size:14px">${isEn() ? "العربية" : "English"}</button>`;
@@ -2401,11 +2401,24 @@ async function checkUpdate() {
     if (v && verNum(v) > verNum(VERSION)) { UPD = v; tryUpdate(); }
   } catch {}
 }
-const updBusy = () => !!(S.cart?.lines?.length || $("#ov") || S.pending || /^#\/admin/.test(location.hash) || (document.activeElement && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)));
+/* the manager console updates itself too, but only when nobody is using it: no field being typed in or changed and not saved,
+   no side panel open, and no touch, click or key for a minute (its page stays the same after the update: the address keeps it) */
+let lastAct = Date.now();
+["pointerdown", "keydown", "wheel", "touchstart"].forEach(t => addEventListener(t, () => { lastAct = Date.now(); }, { passive: true, capture: true }));
+/* a field the person typed in or changed (not a search box): it still holds unsaved work while it is on the screen. Saving
+   redraws or closes the page, which takes the field away; moving to another page forgets the rest */
+const edited = new Set();
+["input", "change"].forEach(t => addEventListener(t, e => { const x = e.target;
+  if (e.isTrusted && x && /^(INPUT|TEXTAREA|SELECT)$/.test(x.tagName) && x.type !== "search" && !/بحث/.test(x.placeholder || "")) edited.add(x); }, true));
+addEventListener("hashchange", () => edited.clear());
+const formDirty = () => [...edited].some(e => e.isConnected && e.offsetParent && !e.disabled);
+const updBusy = () => !!(S.cart?.lines?.length || $("#ov") || S.pending
+  || (/^#\/admin/.test(location.hash) && (Date.now() - lastAct < 60e3 || formDirty() || document.querySelector(".cx-drawer.open, .cx-dr.open, [role=dialog]:not([hidden])")))
+  || (document.activeElement && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)));
 async function tryUpdate() {
   if (!UPD) return;
   if (updBusy()) {
-    if (!$("#updbar")) { const b = document.createElement("div"); b.id = "updbar"; b.className = "updbar"; b.innerHTML = `${ic("refresh")}<span>تحديث جديد للكاشير (<span class="num">${esc(UPD)}</span>) — سيُطبَّق تلقائياً بعد هذا الطلب</span>`; document.body.append(b); }
+    if (!$("#updbar")) { const b = document.createElement("div"); b.id = "updbar"; b.className = "updbar"; b.innerHTML = `${ic("refresh")}<span>تحديث جديد (<span class="num">${esc(UPD)}</span>) — ${/^#\/admin/.test(location.hash) ? "يُطبَّق تلقائياً بعد دقيقة بلا استخدام، وما كتبته ولم تحفظه لا يضيع" : "سيُطبَّق تلقائياً بعد هذا الطلب"}</span>`; document.body.append(b); }
     clearTimeout(updBusyT); updBusyT = setTimeout(tryUpdate, 20e3); return;
   }
   /* حماية من تكرار إعادة التحميل: إن أُعيد التحميل لنفس الإصدار قبل أقل من 5 دقائق ولم يصل بعد، ننتظر بدل الدوران */

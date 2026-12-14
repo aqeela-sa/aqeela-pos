@@ -209,18 +209,43 @@
     try { if (await status() === "new") offer(); } catch(e){}
   }
   window.accUpdateStatus = () => status().catch(() => "unknown");
+  /* A newer version applies itself, on every account (the owner, عقيلة, the team): when the program comes back to the screen,
+     or after 45 seconds with no touch, click or key — never while a window or the menu is open, a field is being typed in, or a
+     field holds something changed and not yet saved. Until then the bar at the bottom says so (and «تحديث الآن» still works). */
+  let lastAct = Date.now();
+  ["pointerdown", "keydown", "wheel", "touchstart"].forEach(t => addEventListener(t, () => { lastAct = Date.now(); }, { passive: true, capture: true }));
+  /* a field inside a form that the person typed in or changed and that is still on the screen = unsaved work (saving closes or
+     redraws the form, which takes the field away). Filters and search boxes outside a form never hold the update back */
+  const edited = new Set();
+  ["input", "change"].forEach(t => addEventListener(t, e => { const x = e.target;
+    if (e.isTrusted && x && /^(INPUT|TEXTAREA|SELECT)$/.test(x.tagName) && x.type !== "search" && x.closest("form")) edited.add(x); }, true));
+  const dirty = () => [...edited].some(e => e.isConnected && e.offsetParent && !e.disabled);
+  const canApply = idle => !busy() && !dirty() && !document.querySelector("#acc_ptr.go") && (idle || Date.now() - lastAct > 45e3);
+  let autoT = null;
+  function auto(fromShow){
+    clearTimeout(autoT);
+    if (!document.hidden && navigator.onLine && canApply(fromShow)){
+      try { sessionStorage.setItem("acc-auto-upd", String(Date.now())); } catch(e){}
+      return fresh();
+    }
+    autoT = setTimeout(() => auto(false), 20e3);
+  }
   function offer(){
     if (shown) return; shown = true;
+    /* the same new version just applied and the server still serves the old one (publishing takes a minute): wait, do not loop */
+    let lastAuto = 0; try { lastAuto = +sessionStorage.getItem("acc-auto-upd") || 0; } catch(e){}
     const b = document.createElement("div"); b.id = "acc_upd"; b.setAttribute("role", "status");
-    b.innerHTML = `<span>يتوفر تحديث جديد للبرنامج</span><button type="button">تحديث الآن</button>`;
+    b.innerHTML = `<span>تحديث جديد — يُطبَّق تلقائياً عند التوقف عن الاستخدام، وما كتبته ولم تحفظه لا يضيع</span><button type="button">تحديث الآن</button>`;
     b.querySelector("button").onclick = fresh;
     document.body.appendChild(b);
+    if (Date.now() - lastAuto > 5 * 60e3) auto(false);
   }
-  setTimeout(check, 4000); setInterval(check, 5 * 60 * 1000);
-  document.addEventListener("visibilitychange", () => { if (!document.hidden) check(); });
+  setTimeout(check, 4000); setInterval(check, 3 * 60 * 1000);
+  document.addEventListener("visibilitychange", () => { if (document.hidden) return; if (shown) auto(true); else check(); });
 
   /* pull down from the top to reload (phones only; not while a window, the menu or a text field is in use) */
-  const busy = () => document.querySelector(".modal-bg:not([hidden]), .modal:not([hidden]), #pxnav.open, #pxk:not([hidden]), dialog[open]") || /INPUT|TEXTAREA|SELECT/.test((document.activeElement || {}).tagName || "");
+  /* the program's window is #modal, shown by the class «open» (it never carries «hidden»: asking for «not hidden» saw it always open) */
+  const busy = () => document.querySelector(".modal.open, #pxnav.open, #pxk:not([hidden]), dialog[open]") || /INPUT|TEXTAREA|SELECT/.test((document.activeElement || {}).tagName || "");
   let y0 = null, pull = 0, ind = null;
   const show = d => {
     if (!ind){ ind = document.createElement("div"); ind.id = "acc_ptr"; ind.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>`; document.body.appendChild(ind); }
