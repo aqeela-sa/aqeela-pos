@@ -6,7 +6,7 @@ import { firebaseConfig } from "./firebase-config.js";
 import { orderDays } from "./ordcache.js?v=1";
 import { loyCalc as loyCalcCore } from "./loycalc.js?v=1";
 
-const VERSION = "2.21.1";
+const VERSION = "2.21.2";
 /* the screen language (per device): Arabic or English; the receipt and kitchen ticket stay Arabic */
 const isEn = () => !!(window.aqLang && window.aqLang() === "en");
 const langLink = id => `<button type="button" class="link" id="${id}" data-noi18n style="color:var(--mut);font-size:14px">${isEn() ? "العربية" : "English"}</button>`;
@@ -440,6 +440,21 @@ function closePop() { $("#pmenu")?.remove(); if (S.popOff) { removeEventListener
 
 const priceOf = (it, type = S.cart.type) => isAgg(type) ? it[type] : it.price;
 const avail = (it, type = S.cart.type) => it.active && priceOf(it, type) != null;
+/* صورة الصنف المحفوظة نصاً (data:) تُحوَّل مرة واحدة إلى رابط blob: قصير ويُعاد استخدامه: الشبكة لا تُحلَّل في كل نقرة
+   ولا يُفك ترميز الصورة من جديد. يتجدد الرابط إذا تغيّرت الصورة */
+const IMGS = new Map();
+function imgSrc(id, s) {
+  if (!s || !s.startsWith("data:")) return s || "";
+  const k = id + ":" + s.length + ":" + s.slice(-24), hit = IMGS.get(id);
+  if (hit && hit.k === k) return hit.u;
+  try {
+    const [h, b] = s.split(","), mime = (h.match(/data:([^;]+)/) || [])[1] || "image/jpeg", bin = atob(b), a = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) a[i] = bin.charCodeAt(i);
+    const u = URL.createObjectURL(new Blob([a], { type: mime }));
+    if (hit) URL.revokeObjectURL(hit.u);
+    IMGS.set(id, { k, u }); return u;
+  } catch { return s; }
+}
 function drawMenu() {
   const G = $("#grid"); if (!G) return;
   const act = S.menu.filter(m => m.active), cats = CATS.filter(([k]) => act.some(m => m.cat === k)), q = norm(S.q);
@@ -451,9 +466,10 @@ function drawMenu() {
   $("#qx2") && ($("#qx2").onclick = () => { S.q = ""; if ($("#q")) { $("#q").value = ""; $("#qx").hidden = true; } drawMenu(); });
   const qty = id => S.cart.lines.reduce((s, l) => s + (l.id === id ? l.qty : 0) + l.mods.filter(m => m.id === id).length * l.qty, 0);
   const anyImg = list.some(m => m.img);
-  G.innerHTML = list.map(m => { const p = priceOf(m), n = qty(m.id);
+  G.innerHTML = list.map(m => {
+    /* (السرعة) صور الأصناف تُحوَّل مرة واحدة إلى رابط داخلي قصير بدل نص الصورة الكامل (~30 ك.ب لكل صنف) في كل رسم */ const p = priceOf(m), n = qty(m.id);
     return `<button class="item ${m.addon ? "addon" : ""} ${n ? "in" : ""} ${m.img || anyImg ? "has-img" : ""}" data-i="${m.id}" style="--c:${CAT_C[m.cat] || "#71717A"}" ${p == null ? "disabled" : ""}>
-      ${n ? `<span class="q num">${n}</span>` : ""}${m.img ? `<span class="pimg"><img src="${m.img}" alt="" loading="lazy" decoding="async"></span>` : anyImg ? `<span class="pimg ph">${esc(m.name.trim().split(/\s+/).map(w => w[0]).slice(0, 2).join(" "))}</span>` : ""}<span class="nm">${esc(m.name)}</span>
+      ${n ? `<span class="q num">${n}</span>` : ""}${m.img ? `<span class="pimg"><img src="${imgSrc(m.id, m.img)}" alt="" decoding="async"></span>` : anyImg ? `<span class="pimg ph">${esc(m.name.trim().split(/\s+/).map(w => w[0]).slice(0, 2).join(" "))}</span>` : ""}<span class="nm">${esc(m.name)}</span>
       <span class="ft">${p == null ? `<small class="na">${isAgg(S.cart.type) || m.price != null ? `غير متوفر في ${tName(S.cart.type) || "المطعم"}` : `${AGG.filter(k => m[k] != null).map(tName).join(" و")} فقط`}</small>` : `<span class="pr"><span class="num">${m2(p)}</span> <small>ر.س</small></span>`}${m.addon ? `<span class="ad">إضافة</span>` : ""}</span></button>`; }).join("")
     || `<div class="empty">${q ? "لا يوجد صنف بهذا الاسم" : "لا أصناف في هذا القسم"}</div>`;
   $$("[data-i]").forEach(b => b.onclick = () => { addItem(b.dataset.i); b.classList.remove("tap"); void b.offsetWidth; b.classList.add("tap"); });
