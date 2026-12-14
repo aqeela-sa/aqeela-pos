@@ -1079,6 +1079,7 @@ PAGES.loyalty = async () => {
       <label>أقل مبلغ للطلب ليُحسب ختماً (ر.س)<input class="cx-in" id="ly_m" type="number" min="0" step="1" value="${c.min}"></label>
       <label class="cx-ck"><input type="checkbox" id="ly_d" ${c.perDay ? "checked" : ""}> ختم واحد فقط في اليوم لكل عميل (يمنع تقسيم الطلب لجمع الأختام)</label>
       <label>احتساب الطلبات من تاريخ<input class="cx-in" id="ly_f" type="date" value="${esc(c.from || "")}"><small>الطلبات قبل هذا التاريخ لا تُحسب. اتركه فارغاً ليبدأ العملاء بأختام طلباتهم السابقة المسجّلة بالجوال.</small></label>
+      <label>أرقام الموظفين والشركاء<textarea class="cx-in" id="ly_st" rows="3" dir="ltr" placeholder="05xxxxxxxx — رقم في كل سطر" style="min-height:76px;padding:8px 12px">${esc((c.staff || []).join("\n"))}</textarea><small>هذه الأرقام لا تجمع أختاماً ولا تأخذ مكافآت، ويظهر للكاشير «رقم موظف» عند كتابتها، وتُنبَّه في «مراجعة التلاعب» إن استُخدمت.</small></label>
       <div class="cx-lypv" id="ly_pv"></div>
       <div class="cx-aact"><button class="cx-btn pri" type="submit" id="ly_s">حفظ</button></div></form>
     <div class="cx-card cx-af"><h3>كيف يعمل</h3><ul class="cx-hint" style="padding-inline-start:18px;margin:0">
@@ -1094,6 +1095,9 @@ PAGES.loyalty = async () => {
   ["ly_k", "ly_v", "ly_ev", "ly_m", "ly_d"].forEach(id => { $("#" + id).oninput = pv; $("#" + id).onchange = pv; }); pv();
   $("#lyf").onsubmit = async e => { e.preventDefault();
     const v = { on: $("#ly_on").checked, every: Math.round(+$("#ly_ev").value), kind: $("#ly_k").value === "pct" ? "pct" : "amt", value: +$("#ly_v").value, min: Math.max(0, +$("#ly_m").value || 0), perDay: $("#ly_d").checked, from: $("#ly_f").value || "" };
+    const stIn = $("#ly_st").value.split(/[\s,،]+/).map(x => x.trim()).filter(Boolean), stBad = stIn.filter(x => !/^05\d{8}$/.test(normPh(x)));
+    if (stBad.length) return A.toast("رقم غير صحيح في أرقام الموظفين: " + stBad[0], true);
+    v.staff = [...new Set(stIn.map(normPh))];
     if (!(v.every >= 2 && v.every <= 30)) return A.toast("عدد الطلبات من 2 إلى 30", true);
     if (!(v.value > 0) || (v.kind === "pct" && v.value > 100)) return A.toast(v.kind === "pct" ? "النسبة من 1 إلى 100" : "أدخل مبلغ المكافأة", true);
     if (v.on && !c.on && !v.from && !confirm("بدون تاريخ بداية تُحسب طلبات العملاء السابقة المسجّلة بالجوال، فقد يحصل بعضهم على مكافأة مباشرة. متابعة؟")) return;
@@ -1111,7 +1115,8 @@ PAGES.loyalty = async () => {
       <div class="cx-st"><span>مكافآت جاهزة الآن</span><b class="num">${ni(ready.reduce((t, x) => t + x.loy.rewards, 0))}</b><small>${ni(ready.length)} عميل</small></div>
       <div class="cx-st"><span>مكافآت استُخدمت</span><b class="num">${ni(used.length)}</b><small>بقيمة <span class="num">${nf(given)}</span> ر.س</small></div>
       <div class="cx-st"><span>قريبون من المكافأة</span><b class="num">${ni(near.length)}</b><small>باقي لهم طلب أو طلبان</small></div></div>
-    <div class="cx-tcard"><div class="cx-tbar"><h3>عملاء لهم مكافأة أو قريبون منها</h3><span style="color:#71717A;font-size:13px">راسلهم بواتساب لتشجيعهم على الزيارة</span></div><div id="lyt"></div></div>`;
+    <div class="cx-tcard"><div class="cx-tbar"><h3>عملاء لهم مكافأة أو قريبون منها</h3><span style="color:#71717A;font-size:13px">راسلهم بواتساب لتشجيعهم على الزيارة</span></div><div id="lyt"></div></div>
+    <div id="lyx"></div>`;
   table("#lyt", "loyalty", [
     { k: "name", t: "العميل", f: x => x.name ? `<b>${esc(x.name)}</b>` : `<span style="color:#A1A1AA">بدون اسم</span>` },
     { k: "phone", t: "الجوال", f: x => `<span class="num">${x.phone}</span>`, x: x => x.phone },
@@ -1119,7 +1124,68 @@ PAGES.loyalty = async () => {
     { k: "last", t: "آخر طلب", f: x => `<span class="num">${A.bizDay(x.last)}</span> <small style="color:#A1A1AA">${ago(x.last)}</small>`, x: x => A.bizDay(x.last) },
     { k: "wa", t: "", f: x => `<a class="cx-btn sm" href="https://wa.me/966${x.phone.slice(1)}?text=${encodeURIComponent(x.loy.rewards ? `مرحباً${x.name ? " " + x.name : ""}، لديك مكافأة في ${A.S.config?.store?.name || "مطعمنا"}: ${A.loyRewardTxt(c)} على طلبك القادم 🎁` : `مرحباً${x.name ? " " + x.name : ""}، باقي لك ${x.loy.every - x.loy.stamps} ${x.loy.every - x.loy.stamps === 1 ? "طلب" : "طلبات"} على مكافأتك في ${A.S.config?.store?.name || "مطعمنا"}: ${A.loyRewardTxt(c)} ⭐`)}" target="_blank" rel="noopener">واتساب</a>`, x: () => "" }],
     list, { sort: "st", pageSize: 50, onRow: x => custDrawer(x, x.loy), title: "عملاء الولاء", empty: "لا يوجد عملاء لهم مكافأة أو قريبون منها بعد." });
+  loyAuditDraw(L, C, c);
 };
+/* ---------- مراجعة التلاعب في برنامج الولاء ----------
+   إشارات تستحق المراجعة، لا اتهامات: كل سطر يذكر سببه ويفتح طلبات العميل.
+   1) رقم موظف كُتب في طلب. 2) معظم أختام العميل من كاشير واحد، أكثر بكثير من نصيب هذا الكاشير من الطلبات.
+   3) أغلب طلبات العميل عند الحد الأدنى للختم بالضبط (تقسيم الطلب لجمع الأختام). 4) كاشير يصرف مكافآت أكثر من ضعف نصيبه من الطلبات.
+   5) كاشير يكثر من «العميل يؤجّلها». وجدول لكل كاشير: الطلبات بجوال، الأختام، المكافآت المصروفة وقيمتها، والتأجيلات. */
+const loyWho = o => o.paidBy || o.cashierName || "—";
+const loyUsedBy = o => ((o.edits || []).filter(e => e.loy === "use").at(-1) || {}).by || o.cashierName || "—";
+function loyAudit(L, C, c) {
+  const ok = L.filter(o => isOk(o) && !o.test && (!c.from || (o.day || "") >= c.from)), flags = [], staff = new Set(c.staff || []);
+  const stampOf = o => !A.isAgg(o.type) && !(o.discount && o.discount.by === "loyalty") && +o.total >= +c.min;
+  /* each cashier's share of the paid orders that carry a phone, and of the rewards spent */
+  const cs = new Map(), cAt = n => cs.get(n) || cs.set(n, { name: n, orders: 0, stamps: 0, used: 0, usedAmt: 0, defer: 0 }).get(n);
+  ok.forEach(o => { const w = cAt(loyWho(o)); w.orders++; if (stampOf(o)) w.stamps++;
+    if (o.discount && o.discount.by === "loyalty") { const u = cAt(loyUsedBy(o)); u.used++; u.usedAmt += +o.discount.amount || 0; }
+    if (o.loyDefer) cAt(o.loyDefer.by || loyWho(o)).defer++; });
+  const tot = ok.length || 1, usedAll = [...cs.values()].reduce((t, x) => t + x.used, 0) || 1;
+  /* 1) staff numbers */
+  if (staff.size) C.filter(x => staff.has(x.phone)).forEach(x => { const os = x.all.filter(o => isOk(o) && !o.test), by = [...new Set(os.map(loyWho))];
+    if (os.length) flags.push({ lvl: 2, kind: "رقم موظف", who: x, txt: `كُتب في <b class="num">${os.length}</b> طلب — الكاشير: ${esc(by.join("، "))}` }); });
+  C.forEach(x => {
+    if (staff.has(x.phone)) return;
+    const st = x.all.filter(o => isOk(o) && !o.test && stampOf(o) && (!c.from || (o.day || "") >= c.from));
+    /* 2) stamps concentrated on one cashier */
+    if (st.length >= c.every) {
+      const by = new Map(); st.forEach(o => by.set(loyWho(o), (by.get(loyWho(o)) || 0) + 1));
+      const [top, n] = [...by].sort((a, b) => b[1] - a[1])[0], share = n / st.length, base = (cs.get(top)?.orders || 0) / tot;
+      if (share >= .85 && base <= .6 && share - base >= .35) flags.push({ lvl: share >= .95 ? 2 : 1, kind: "أختام من كاشير واحد", who: x,
+        txt: `<b class="num">${Math.round(share * 100)}%</b> من أختامه (<span class="num">${n}</span> من <span class="num">${st.length}</span>) سجّلها ${esc(top)}، ونصيبه من كل الطلبات <span class="num">${Math.round(base * 100)}%</span>` });
+    }
+    /* 3) orders kept just at the minimum */
+    if (+c.min > 0 && st.length >= c.every) { const edge = st.filter(o => +o.total < +c.min + 3).length;
+      if (edge / st.length >= .75) flags.push({ lvl: 1, kind: "طلبات عند الحد الأدنى", who: x, txt: `<b class="num">${edge}</b> من <span class="num">${st.length}</span> طلبات بين <span class="num">${nf(c.min)}</span> و<span class="num">${nf(+c.min + 3)}</span> ر.س` }); }
+  });
+  /* 4) and 5) per cashier */
+  cs.forEach(w => { const os = w.orders / tot, us = w.used / usedAll;
+    if (w.used >= 3 && us >= 2 * os) flags.push({ lvl: 2, kind: "مكافآت أكثر من نصيبه", cashier: w.name, txt: `صرف <b class="num">${w.used}</b> مكافأة (<span class="num">${Math.round(us * 100)}%</span> من المكافآت) ونصيبه من الطلبات <span class="num">${Math.round(os * 100)}%</span>` });
+    if (w.defer >= 3 && w.defer >= w.used * 2) flags.push({ lvl: 1, kind: "تأجيلات كثيرة", cashier: w.name, txt: `سجّل <b class="num">${w.defer}</b> تأجيل مقابل <span class="num">${w.used}</span> مكافأة صرفها — تأكد أن العملاء يُبلَّغون فعلاً` }); });
+  flags.sort((a, b) => b.lvl - a.lvl);
+  return { flags, cashiers: [...cs.values()].sort((a, b) => b.orders - a.orders), tot };
+}
+function loyAuditDraw(L, C, c) {
+  const box = $("#lyx"); if (!box) return;
+  const R = loyAudit(L, C, c);
+  box.innerHTML = `<div class="cx-tcard" style="margin-top:16px"><div class="cx-tbar"><h3>مراجعة التلاعب</h3><span style="color:#71717A;font-size:13px">إشارات تستحق المراجعة وليست دليلاً — اضغط على العميل لرؤية طلباته</span></div>
+    ${R.flags.length ? `<div class="cx-lyx">${R.flags.map((f, i) => `<div class="cx-lyf lv${f.lvl}" ${f.who ? `data-lyf="${i}" role="button" tabindex="0"` : ""}>
+        <span class="cx-tag ${f.lvl > 1 ? "bad" : "warn"}">${f.kind}</span>
+        <b>${f.who ? `${esc(f.who.name || "بدون اسم")} <span class="num" style="font-weight:500">${f.who.phone}</span>` : `الكاشير ${esc(f.cashier)}`}</b>
+        <span>${f.txt}</span></div>`).join("")}</div>`
+      : `<div class="cx-note" style="margin:12px;background:#F0FDF4;border-color:#BBF7D0;color:#166534">لا توجد إشارات تلاعب في طلبات الولاء حتى الآن.</div>`}
+    <div id="lyxc"></div></div>`;
+  $$("[data-lyf]").forEach(e => { const f = R.flags[+e.dataset.lyf]; const go = () => custDrawer(f.who, A.loyCalc(f.who.all, c)); e.onclick = go; e.onkeydown = k => { if (k.key === "Enter") go(); }; });
+  table("#lyxc", "loyaudit", [
+    { k: "name", t: "الكاشير", f: w => `<b>${esc(w.name)}</b>`, x: w => w.name },
+    { k: "orders", t: "طلبات بجوال", num: 1, sv: w => w.orders, f: w => `<span class="num">${ni(w.orders)}</span> <small style="color:#A1A1AA">${Math.round(w.orders / R.tot * 100)}%</small>`, x: w => w.orders },
+    { k: "stamps", t: "أختام سجّلها", num: 1, sv: w => w.stamps, f: w => `<span class="num">${ni(w.stamps)}</span>`, x: w => w.stamps },
+    { k: "used", t: "مكافآت صرفها", num: 1, sv: w => w.used, f: w => `<span class="num">${ni(w.used)}</span>`, x: w => w.used },
+    { k: "amt", t: "قيمتها", num: 1, sv: w => w.usedAmt, f: w => `<span class="num">${nf(w.usedAmt)}</span>`, x: w => r2(w.usedAmt) },
+    { k: "defer", t: "تأجيلات", num: 1, sv: w => w.defer, f: w => `<span class="num">${ni(w.defer)}</span>`, x: w => w.defer }],
+    R.cashiers, { sort: "orders", pageSize: 20, title: "الولاء لكل كاشير", empty: "لا توجد طلبات بجوال بعد." });
+}
 function ago(ts) { const d = Math.floor((A.bizDay() > A.bizDay(ts) ? (new Date(A.bizDay()) - new Date(A.bizDay(ts))) / 864e5 : 0)); return d === 0 ? "اليوم" : d === 1 ? "أمس" : d < 30 ? `منذ ${d} يوم` : d < 365 ? `منذ ${Math.floor(d / 30)} شهر` : `منذ ${Math.floor(d / 365)} سنة`; }
 function custDrawer(c, k) {
   const items = {}; c.all.filter(isOk).forEach(o => o.lines.forEach(l => items[l.name] = (items[l.name] || 0) + l.qty));

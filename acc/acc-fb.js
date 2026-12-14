@@ -3,6 +3,7 @@
 import * as F from "../vendor/firebase.js";
 import { firebaseConfig } from "../firebase-config.js";
 import { orderDays, addDay } from "../ordcache.js?v=1";
+import { loyCalc, loyRewardValue } from "../loycalc.js?v=1";
 
 const ADMIN_EMAIL = "abuabraj@gmail.com";
 const STAFF_EMAILS = ["aqeelah.shawqi@gmail.com"];
@@ -192,6 +193,7 @@ function synced(c, cb, err){
 
 /* ---------- the cashier's past days, kept on this device (../ordcache.js) ---------- */
 const bday = () => { const d = new Date(Date.now() - 4 * 3600e3); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };
+let loyMemo = null;
 const store = orderDays(F, fs, { name: "aq-days-acc", today: bday, rev: () => revs ? revs.pos : undefined, who: () => current ? current.uid : "" });
 
 /* ---------- who is using it ---------- */
@@ -341,6 +343,23 @@ const pos = {
     await revReady;
     const R = await store.range(addDay(a, -1), addDay(b, 1));
     return { orders: R.orders.filter(o => o.day >= a), shifts: R.shifts };
+  },
+  /* the loyalty program as it stands: the owner's settings (config/main, readable by the owner only: anyone else gets null) and
+     every customer's card computed by the cashier's own rule (../loycalc.js) from all orders since the program's start date.
+     The days come from this device's sealed days, so after the first time only the last two days are read. Kept 5 minutes. */
+  async loyalty(){
+    if (loyMemo && Date.now() - loyMemo.t < 5 * 60e3) return loyMemo.v;
+    let cfg; try { const s = await F.getDoc(F.doc(fs, "config", "main")); cfg = (s.exists() && s.data().loyalty) || null; } catch(e){ return null; }
+    if (!cfg) return { on: false };
+    const c = { every: 8, kind: "amt", value: 15, min: 10, perDay: true, from: "", staff: [], ...cfg };
+    const { orders } = await pos.range(c.from || "2026-09-01", bday());
+    const by = new Map(); orders.forEach(o => { if (o.phone && !o.test) (by.get(o.phone) || by.set(o.phone, []).get(o.phone)).push(o); });
+    const cust = [...by].map(([phone, L]) => { const paid = L.filter(o => o.status === "paid" || !o.status);
+      return { phone, k: loyCalc(L, c), avg: paid.length ? paid.reduce((t, o) => t + (+o.total || 0), 0) / paid.length : 0 }; });
+    const used = orders.filter(o => !o.test && o.status !== "void" && o.status !== "open" && o.discount && o.discount.by === "loyalty")
+      .map(o => ({ day: o.day, amount: +o.discount.amount || 0, phone: o.phone }));
+    const v = { on: !!c.on, cfg: c, cust, used, value: x => loyRewardValue(c, x.avg) };
+    loyMemo = { t: Date.now(), v }; return v;
   },
   /* the owner's copy writes the daily summaries: {day, data} sets one, {day, data:null} removes it; «meta» is the marker doc */
   async saveSums(ops, meta){

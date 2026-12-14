@@ -510,6 +510,12 @@ body{background:var(--page)}
 .loy.ok{border-color:var(--ok);background:var(--okbg)}.loy.ok>svg{fill:var(--ok)}
 .loy.warn{border-color:var(--bad);color:var(--bad)}.loy.warn>svg{fill:var(--bad)}
 .loy .btn.sm{min-height:38px;white-space:nowrap}
+/* what the cashier should say now (loyHint) */
+.loy.say{margin-top:8px;font-size:13.5px}.loy.say b{font-weight:700}
+.loy.say.gold{border-color:#D9A21B;background:#FFF8E6;color:#7C4A03}.loy.say.gold>svg{fill:#B7791F}
+.loy.say.new{border-color:#93C5FD;background:#EFF6FF;color:#1E3A8A}.loy.say.new>svg{fill:#2563EB}
+.loy.say.back{border-color:#C4B5FD;background:#F5F3FF;color:#4C1D95}.loy.say.back>svg{fill:#7C3AED}
+.loy.say.warn{background:#FEF2F2}
 .loy-dots{display:inline-flex;gap:4px;align-items:center}.loy-dots i{width:11px;height:11px;border-radius:50%;border:2px solid #D9A21B;display:block}.loy-dots i.on{background:#D9A21B}
 .loy-done{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:6px;margin-top:12px;font-size:14px}.loy-done>svg{width:18px;height:18px;fill:#D9A21B}
 
@@ -563,6 +569,7 @@ details.cus[open] summary em{background:#EFF6FF}
 .lg-b .btn{min-height:58px;font-size:18px;font-weight:800;border-radius:14px}
 .lg-use{background:#B7791F;color:#fff;border:0}.lg-use svg{width:22px;height:22px;fill:#fff}
 .lg-def{background:#fff;border:1.5px solid #D4D4DA;color:#3F3F46}
+.lg-prev{margin:-2px 0 10px;padding:6px 10px;border-radius:10px;background:#FEF3C7;color:#92400E;font-size:13.5px;font-weight:600}
 .lg-fix{margin-top:12px;background:none;border:0;color:#92400E;font-size:13.5px;text-decoration:underline;cursor:pointer}
 .lg-dn{display:inline-block;margin-inline-start:6px;padding:1px 8px;border-radius:999px;background:#fff;border:1px solid #F3D98B;color:#92400E;font-size:12px!important;flex-basis:auto!important}
 @keyframes lgpop{from{transform:scale(.9);opacity:0}to{transform:none;opacity:1}}

@@ -6947,18 +6947,38 @@ function renderPos(){
       <div class="kpi green"><span class="l">كاش</span><span class="v num">${fmt(sum("cash"))}</span></div>
       <div class="kpi blue"><span class="l">مدى وفيزا</span><span class="v num">${fmt(r2(sum("mada") + sum("visa")))}</span></div>
       <div class="kpi orange"><span class="l">لوكيت وهنقرستيشن</span><span class="v num">${fmt(r2(sum("lokit") + sum("hunger")))}</span></div></div>
+    <div id="posLoy"></div>
     ${hs.n ? `<div class="note" style="margin-bottom:14px"><b>هنقرستيشن (${esc(RL)}) حسب العقد:</b> ${hs.n} طلب بقيمة <b class="num">${fmt(hs.g)}</b> · العمولة 10% <span class="num">${fmt(hs.g * 0.1)}</span> + الدفع الإلكتروني 2.5% <span class="num">${fmt(hs.g * 0.025)}</span> + التوصيل <span class="num">${fmt(hs.d)}</span> = <b class="num">${fmt(hs.f)}</b> (${pct(hs.g ? hs.f / hs.g : 0)}) · الصافي المتوقع <b class="num">${fmt(hs.g - hs.f)}</b>
       <div class="small muted" style="margin-top:4px">تقديري حتى يصل أول كشف من هنقرستيشن: لا يشمل إضافة HPlus (4 ريال) ولا ضريبة القيمة المضافة على الرسوم إن وُجدت.</div></div>` : ""}
     ${days.length ? `<div class="tw stick"><table><thead><tr><th>يوم الوردية</th><th>اليوم</th><th class="n">الطلبات</th><th class="n">كاش</th><th class="n">مدى وفيزا</th><th class="n">لوكيت</th><th class="n">هنقرستيشن</th><th class="n">إجمالي الكاشير</th><th class="n">المسجّل في البرنامج</th><th>الفرق</th><th></th></tr></thead>
       <tbody>${rows}<tr class="tot"><td colspan="2">الإجمالي</td><td class="n num">${days.reduce((a, x) => a + x.count, 0)}</td><td class="n">${money(sum("cash"))}</td><td class="n">${money(r2(sum("mada") + sum("visa")))}</td><td class="n">${money(sum("lokit"))}</td><td class="n">${money(sum("hunger"))}</td><td class="n">${money(sum("total"))}</td><td class="n">${money(r2(days.reduce((a, x) => a + (rec(x.date) ? saleTotal(rec(x.date)) : 0), 0)))}</td><td colspan="2"></td></tr></tbody></table></div>`
       : `<div class="empty card">لا توجد مبيعات في الكاشير في ${esc(rgLabel())}.</div>`}
     <p class="foot" style="margin-top:10px">«الفرق» = الكاشير − المسجّل. فودكس هو المعتمد حتى يستقر الكاشير؛ زر «اعتماد أرقام الكاشير» يكتب أرقام الكاشير مكان المسجّل لذلك اليوم (ويُحفظ ما كان قبله في سجل التعديلات).</p>`;
+  if (!S.testView) posLoyCard(R, sum("total"));
   el.querySelectorAll("tr[data-posday]").forEach(tr => tr.onclick = e => { if (e.target.closest("button")) return; openPosDay(tr.dataset.posday); });
   el.querySelectorAll("[data-posimp]").forEach(b => armDelete(b, async () => {
     const d = b.dataset.posimp, x = all.get(d), ex = S.sales.get(d);
     const data = {...(ex ? strip(ex) : {}), date:d, ...posAsSale(x), transfer: ex ? (ex.transfer ?? null) : null, credit: ex ? (ex.credit ?? null) : null, count: x.count || null, source:"pos", deliveryComm: typeof pfDayComm === "function" ? pfDayComm(d) : null, notes: "من الكاشير" + (ex && ex.source === "foodics" ? " (بدل فودكس)" : "")};
     await recWrite("sales", d, data, null, "تم تسجيل مبيعات اليوم من الكاشير");
   }, "اضغط مرة أخرى للتأكيد"));
+}
+/* ---------- برنامج الولاء في المحاسبة (للمالك: إعداد البرنامج في config/main لا يقرؤه غيره) ----------
+   المكافأة المصروفة خصمٌ على الطلب، فهي مخصومة أصلاً من مبيعات الكاشير (تكلفة تسويق تُنقص الإيراد) ولا تحتاج قيداً.
+   المكافآت الجاهزة التي لم يصرفها أصحابها التزامٌ قائم على المطعم، والأختام الجارية التزامٌ يتكوّن: تُعرض قيمتهما التقديرية
+   للمتابعة، ويمكن تكوين مخصص لهما عند الإقفال. قيمة مكافأة النسبة = النسبة × متوسط طلب العميل. */
+async function posLoyCard(R, sales){
+  const box = $("#posLoy"); if (!box || !window.__accFb?.pos?.loyalty) return;
+  let Y; try { Y = await window.__accFb.pos.loyalty(); } catch(e){ return; }
+  if (!Y || !Y.on || !$("#posLoy")) return;
+  const used = Y.used.filter(u => inR(u.day, R)), usedAmt = r2(used.reduce((t, u) => t + u.amount, 0));
+  const ready = Y.cust.filter(x => x.k.rewards), readyN = ready.reduce((t, x) => t + x.k.rewards, 0), readyV = r2(ready.reduce((t, x) => t + x.k.rewards * Y.value(x), 0));
+  const run = Y.cust.filter(x => x.k.stamps && !x.k.staff), runV = r2(run.reduce((t, x) => t + x.k.stamps / x.k.every * Y.value(x), 0)), runS = run.reduce((t, x) => t + x.k.stamps, 0);
+  $("#posLoy").innerHTML = `<div class="card" style="margin-bottom:14px"><h3 style="margin:0 0 10px">برنامج الولاء</h3><div class="grid g4">
+      <div class="kpi"><span class="l">مكافآت صُرفت · ${esc(rgShort())}</span><span class="v num">${fmt(usedAmt)}</span><span class="small muted"><span class="num">${used.length}</span> مكافأة · ${sales ? `<span class="num">${pct(usedAmt / (sales + usedAmt))}</span> من المبيعات قبل الخصم` : "—"}</span></div>
+      <div class="kpi orange"><span class="l">مكافآت جاهزة لم تُصرف</span><span class="v num">${fmt(readyV)}</span><span class="small muted"><span class="num">${readyN}</span> مكافأة لـ <span class="num">${ready.length}</span> عميل · التزام قائم</span></div>
+      <div class="kpi blue"><span class="l">أختام جارية (التزام يتكوّن)</span><span class="v num">${fmt(runV)}</span><span class="small muted"><span class="num">${runS}</span> ختم لدى <span class="num">${run.length}</span> عميل</span></div>
+      <div class="kpi"><span class="l">إجمالي الالتزام التقديري</span><span class="v num">${fmt(r2(readyV + runV))}</span><span class="small muted">الجاهزة + الجارية</span></div></div>
+    <p class="foot" style="margin:10px 0 0">المكافأة المصروفة مخصومة أصلاً من مبيعات الكاشير (خصم تسويقي). المكافآت الجاهزة والأختام الجارية التزام على المطعم لم يُسجَّل قيداً؛ قيمتها للمتابعة ولتكوين مخصص عند الإقفال إن رغبت.${Y.cfg.kind === "pct" ? " قيمة مكافأة النسبة مقدّرة بمتوسط طلب كل عميل." : ""}</p></div>`;
 }
 const VIEWS = {
   dashboard:{v:viewDashboard, list:renderDash},
@@ -7159,7 +7179,7 @@ if (window.__accHost) window.__accStart = connect; else connect();
 <script src="hr2.js?v=2"></script>
 <script src="account.js?v=3"></script>
 <script src="mgr.js?v=4"></script>
-<script type="module" src="acc-fb.js?v=23"></script>
+<script type="module" src="acc-fb.js?v=24"></script>
 <script>
 (() => { const mark = () => document.querySelectorAll('input[type=date]').forEach(el => { const e = !el.value; if (el.classList.contains("dt-empty") !== e) el.classList.toggle("dt-empty", e); });
   ["input", "change", "focusout"].forEach(t => document.addEventListener(t, e => { if (e.target && e.target.type === "date") mark(); }, true));
