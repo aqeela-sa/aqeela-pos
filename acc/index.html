@@ -6972,11 +6972,14 @@ async function posLoyCard(R, sales){
   if (!Y || !Y.on || !$("#posLoy")) return;
   const used = Y.used.filter(u => inR(u.day, R)), usedAmt = r2(used.reduce((t, u) => t + u.amount, 0));
   const ready = Y.cust.filter(x => x.k.rewards), readyN = ready.reduce((t, x) => t + x.k.rewards, 0), readyV = r2(ready.reduce((t, x) => t + x.k.rewards * Y.value(x), 0));
-  const run = Y.cust.filter(x => x.k.stamps && !x.k.staff), runV = r2(run.reduce((t, x) => t + x.k.stamps / x.k.every * Y.value(x), 0)), runS = run.reduce((t, x) => t + x.k.stamps, 0);
+  /* running stamps: their full value if every card were completed, and the expected part by the share of customers who actually
+     completed a card so far (most one-visit customers never come back to finish) */
+  const run = Y.cust.filter(x => x.k.stamps && !x.k.staff), runMax = r2(run.reduce((t, x) => t + x.k.stamps / x.k.every * Y.value(x), 0)), runS = run.reduce((t, x) => t + x.k.stamps, 0);
+  const members = Y.cust.filter(x => x.k.earned && !x.k.staff), done = members.filter(x => x.k.earned >= x.k.every).length, rate = members.length ? done / members.length : 0, runV = r2(runMax * rate);
   $("#posLoy").innerHTML = `<div class="card" style="margin-bottom:14px"><h3 style="margin:0 0 10px">برنامج الولاء</h3><div class="grid g4">
       <div class="kpi"><span class="l">مكافآت صُرفت · ${esc(rgShort())}</span><span class="v num">${fmt(usedAmt)}</span><span class="small muted"><span class="num">${used.length}</span> مكافأة · ${sales ? `<span class="num">${pct(usedAmt / (sales + usedAmt))}</span> من المبيعات قبل الخصم` : "—"}</span></div>
       <div class="kpi orange"><span class="l">مكافآت جاهزة لم تُصرف</span><span class="v num">${fmt(readyV)}</span><span class="small muted"><span class="num">${readyN}</span> مكافأة لـ <span class="num">${ready.length}</span> عميل · التزام قائم</span></div>
-      <div class="kpi blue"><span class="l">أختام جارية (التزام يتكوّن)</span><span class="v num">${fmt(runV)}</span><span class="small muted"><span class="num">${runS}</span> ختم لدى <span class="num">${run.length}</span> عميل</span></div>
+      <div class="kpi blue"><span class="l">أختام جارية (المتوقع اكتماله)</span><span class="v num">${fmt(runV)}</span><span class="small muted"><span class="num">${runS}</span> ختم لدى <span class="num">${run.length}</span> عميل · أكمل البطاقة <span class="num">${pct(rate)}</span> من العملاء حتى الآن · لو اكتملت كلها <span class="num">${fmt(runMax)}</span></span></div>
       <div class="kpi"><span class="l">إجمالي الالتزام التقديري</span><span class="v num">${fmt(r2(readyV + runV))}</span><span class="small muted">الجاهزة + الجارية</span></div></div>
     <p class="foot" style="margin:10px 0 0">المكافأة المصروفة مخصومة أصلاً من مبيعات الكاشير (خصم تسويقي). المكافآت الجاهزة والأختام الجارية التزام على المطعم لم يُسجَّل قيداً؛ قيمتها للمتابعة ولتكوين مخصص عند الإقفال إن رغبت.${Y.cfg.kind === "pct" ? " قيمة مكافأة النسبة مقدّرة بمتوسط طلب كل عميل." : ""}</p></div>`;
 }
