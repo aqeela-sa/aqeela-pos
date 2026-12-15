@@ -1149,7 +1149,7 @@ PAGES.eod = async () => {
   const mini = (head, rows, foot) => `<div class="cx-tw"><table class="cx-t"><thead><tr>${head.map((h, i) => `<th class="${i ? "n" : ""}">${h}</th>`).join("")}</tr></thead><tbody>${rows.map(r => `<tr>${r.map((c, i) => `<td class="${i ? "n" : ""}">${c}</td>`).join("")}</tr>`).join("")}</tbody>${foot ? `<tfoot><tr>${foot.map((c, i) => `<td class="${i ? "n" : ""}">${c}</td>`).join("")}</tr></tfoot>` : ""}</table></div>`;
   const none = t => `<p class="cx-hint" style="margin:6px 0 0">${t}</p>`;
   $("#eb").innerHTML = `<div id="eodr">
-    <div class="eod-h"><b>تقرير نهاية اليوم — ${esc(A.S.config?.store?.name || "")}</b><span>${dayN(d)} ${dFull(d)}${ts.length ? ` · من <span class="num">${tm(ts[0])}</span> إلى <span class="num">${tm(ts.at(-1))}</span>` : ""}</span></div>
+    <div class="eod-h"><b>تقرير نهاية اليوم</b><span>${dayN(d)} ${dFull(d)}${ts.length ? ` · أول طلب <span class="tm">${tm(ts[0])}</span> · آخر طلب <span class="tm">${tm(ts.at(-1))}</span>` : ""}</span></div>
     ${openSh.length ? `<div class="cx-note">${openSh.length > 1 ? `${ni(openSh.length)} ورديات ما زالت مفتوحة` : "الوردية ما زالت مفتوحة"} — الأرقام حتى الآن، وعدّ الدرج يظهر بعد التقفيل.</div>` : ""}
     ${unpaid.length ? `<div class="cx-note">${ni(unpaid.length)} طلب اتصال بانتظار الدفع بقيمة <span class="num">${nf(unpaid.reduce((s, o) => s + o.total, 0))}</span> ر.س — غير محسوبة في المبيعات.</div>` : ""}
     <div class="cx-stats">
@@ -1162,7 +1162,7 @@ PAGES.eod = async () => {
     </div>
     <div class="cx-grid eod-g">
       ${card("طرق الدفع", byM.length ? mini(["الطريقة", "العمليات", "المبلغ", "النسبة"], byM.map(x => [`<b>${x.l}</b>`, `<span class="num">${ni(x.n)}</span>`, `<b class="num">${nf(x.v)}</b>`, `<span class="num">${a.net ? pct(x.v / a.net * 100) : "—"}</span>`]), ["المجموع", "", `<b class="num">${nf(a.net)}</b>`, "100%"]) : none("لا توجد مدفوعات"))}
-      ${card("الدرج وجهاز الشبكة", drw.length ? drw.map(r => `<div class="eod-sh"><b>وردية <span class="num">${tm(r.s.openedAt)}</span>${r.s.closedAt ? ` – <span class="num">${tm(r.s.closedAt)}</span>` : ""}${r.s.test ? ` <span class="cx-tag test">تجريبي</span>` : ""}</b>${r.open ? none("مفتوحة — يظهر العدّ بعد التقفيل") : `
+      ${card("الدرج وجهاز الشبكة", drw.length ? drw.map(r => `<div class="eod-sh"><b>وردية: فُتحت <span class="tm">${tm(r.s.openedAt)}</span>${r.s.closedAt ? ` · قُفلت <span class="tm">${tm(r.s.closedAt)}</span>` : ""}${r.s.test ? ` <span class="cx-tag test">تجريبي</span>` : ""}</b>${r.open ? none("مفتوحة — يظهر العدّ بعد التقفيل") : `
           ${mini(["", "النظام", "الفعلي", "الفرق"], [
             [r.c.mode === "float" ? "العهدة (الكاش)" : "الكاش في الدرج", `<span class="num">${nf(r.c.expected)}</span>`, `<span class="num">${r.s.counted != null ? nf(r.s.counted) : "—"}</span>`, dTag(r.cd)],
             ["جهاز الشبكة (مدى + فيزا)", `<span class="num">${nf(r.net)}</span>`, `<span class="num">${r.s.terminal != null ? nf(r.s.terminal) : "—"}</span>`, r.td == null ? `<small class="cx-hint">لم يُسجَّل</small>` : dTag(r.td)]])}
@@ -1172,7 +1172,7 @@ PAGES.eod = async () => {
       ${card("الكاشيرون", cash.length ? mini(["الكاشير", "الطلبات", "المبيعات"], cash.map(x => [`<b>${esc(x.k)}</b>`, `<span class="num">${ni(x.n)}</span>`, `<b class="num">${nf(x.v)}</b>`])) : none("لا توجد طلبات"))}
       ${card("الإلغاءات والخصومات", `
         <h4 style="margin:4px 0 6px">الإلغاءات: <span class="num">${ni(vd.length)}</span> طلب · <span class="num">${nf(a.vT)}</span> ر.س</h4>
-        ${vd.length ? mini(["الطلب", "الوقت", "المبلغ", "السبب"], vd.sort((x, y) => x.ts - y.ts).map(o => [`<b class="num">${o.no ?? ""}</b>`, `<span class="num">${tm(o.void?.at || o.ts)}</span>`, `<span class="num">${nf(o.total)}</span>`, `<span style="white-space:normal">${esc(o.void?.reason || "—")}${o.void?.cashierName ? ` <small class="cx-hint">(${esc(o.void.cashierName)})</small>` : ""}</span>`])) : none("لا توجد إلغاءات ✓")}
+        ${vd.length ? mini(["الطلب", "الوقت", "المبلغ", "السبب"], vd.sort((x, y) => x.ts - y.ts).map(o => [`<b class="num">${o.no ?? ""}</b>`, `<span class="tm">${tm(o.void?.at || o.ts)}</span>`, `<span class="num">${nf(o.total)}</span>`, `<span style="white-space:normal">${esc(o.void?.reason || "—")}${o.void?.cashierName ? ` <small class="cx-hint">(${esc(o.void.cashierName)})</small>` : ""}</span>`])) : none("لا توجد إلغاءات ✓")}
         <h4 style="margin:14px 0 6px">الخصومات: <span class="num">${ni(dsc.length)}</span> طلب · <span class="num">${nf(a.disc)}</span> ر.س</h4>
         ${dsc.length ? mini(["السبب", "المرات", "المبلغ"], why(dsc, o => o.discount.reason).map(([r, n]) => [esc(r), `<span class="num">${n}</span>`, `<span class="num">${nf(dsc.filter(o => (o.discount.reason || "—") === r).reduce((s, o) => s + o.discount.amount, 0))}</span>`])) : none("لا توجد خصومات")}`)}
       ${skc.on ? card("السيخ اليومي", sk.length ? mini(["", "المشكوك", "المتبقي", "الاستهلاك", "حسب الوصفة", "الفرق"], sk.flatMap(({ x }) => SK_KEYS.map(k => { const s = x[k];
