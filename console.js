@@ -1084,7 +1084,10 @@ PAGES.skewer = async () => {
   page(`<div id="skn">${loadingTable()}</div>
     <div class="cx-ctl" style="margin-top:18px">${rb}<span class="cx-sp"></span><button class="cx-sw ${st.flt.test ? "on" : ""}" id="skx" type="button"><i></i>إظهار التجريبي</button></div>
     <div id="skhh"></div><div id="skh">${loadingTable()}</div>
-    <form class="cx-card cx-af" id="skf" autocomplete="off" style="margin-top:16px"><h3>الإعداد</h3>
+    <div class="cx-card" id="sklk" style="margin-top:16px;display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px;padding:14px 18px">
+      <div style="flex:1;min-width:220px"><b>🔒 الإعداد والوصفة — مقفل</b><br><small class="cx-hint">${c.on ? "مفعّل في الكاشير" : "غير مفعّل"} · أصناف اللحم: <span class="num">${ni(Object.values(c.items).filter(x => x.t === "meat").length)}</span> · أصناف الدجاج: <span class="num">${ni(Object.values(c.items).filter(x => x.t === "chicken").length)}</span> · مقفل حتى لا تتغير الجرامات بالخطأ.</small></div>
+      <button class="cx-btn" type="button" id="skopen">فتح للتعديل</button></div>
+    <form class="cx-card cx-af" id="skf" autocomplete="off" style="margin-top:16px;display:none"><h3>الإعداد والوصفة</h3>
       <label class="cx-ck"><input type="checkbox" id="sk_on" ${c.on ? "checked" : ""}> تفعيل السيخ اليومي في الكاشير (تسجيل الشك عند فتح الوردية، وزر «إضافة سيخ»، والمتبقي عند التقفيل)</label>
       <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px">
         <label>جرامات اللحم النيّئ للصنف (افتراضي)<input class="cx-in" id="sk_gm" type="number" min="10" max="1000" step="5" value="${c.defG.meat}"></label>
@@ -1094,8 +1097,11 @@ PAGES.skewer = async () => {
       <div class="cx-tcard" style="max-height:420px;overflow:auto"><table class="cx-t"><thead><tr><th>الصنف</th><th>النوع</th><th>جرام نيّئ</th></tr></thead><tbody>
         ${items.map(m => `<tr><td>${esc(m.name)}</td><td><select class="cx-in" data-skt="${esc(m.id)}" style="min-width:90px">${optT(m.id)}</select></td>
           <td><input class="cx-in" data-skg="${esc(m.id)}" type="number" min="0" max="2000" step="5" dir="ltr" style="width:110px" value="${c.items[m.id]?.g ?? ""}" placeholder="افتراضي"></td></tr>`).join("")}</tbody></table></div>
-      <div class="cx-aact"><button class="cx-btn pri" type="submit" id="sk_s">حفظ</button></div></form>`, { sub: "ما يُشك من اللحم والدجاج كل يوم، وآخر طلب، والاستهلاك الفعلي مقابل الوصفة — من الكاشير مباشرة", acts: expBtn() });
+      <div class="cx-aact"><button class="cx-btn" type="button" id="skclose">إلغاء وقفل</button><button class="cx-btn pri" type="submit" id="sk_s">حفظ</button></div></form>`, { sub: "ما يُشك من اللحم والدجاج كل يوم، وآخر طلب، والاستهلاك الفعلي مقابل الوصفة — من الكاشير مباشرة", acts: expBtn() });
   rbind(); bindExp(); $("#skx").onclick = () => { st.flt.test = !st.flt.test; save(); PAGES.skewer(); };
+  /* the settings and the recipe stay locked (hidden) until «فتح للتعديل»; «إلغاء وقفل» drops any change and locks again */
+  $("#skopen").onclick = () => { $("#sklk").style.display = "none"; $("#skf").style.display = ""; $("#skf").scrollIntoView({ behavior: "smooth", block: "start" }); };
+  $("#skclose").onclick = () => PAGES.skewer();
   $("#skf").onsubmit = async e => { e.preventDefault();
     const it = {}; $$("[data-skt]").forEach(s => { if (!s.value) return; const id = s.dataset.skt, g = +root.querySelector(`[data-skg="${CSS.escape(id)}"]`).value;
       it[id] = { t: s.value, ...(g > 0 ? { g } : {}) }; });
@@ -1104,7 +1110,7 @@ PAGES.skewer = async () => {
     $("#sk_s").disabled = true;
     try { await A.F.updateDoc(A.D("config", "main"), { skewer: v, updatedAt: Date.now() }); A.S.config = { ...A.S.config, skewer: v }; A.toast("تم الحفظ ✓"); PAGES.skewer(); }
     catch (err) { $("#sk_s").disabled = false; A.toast("تعذّر الحفظ: " + (err.code || err.message), true); } };
-  if (!c.on) { $("#skn").innerHTML = `<div class="cx-note">السيخ اليومي غير مفعّل. حدّد أصناف اللحم والدجاج في الإعداد بالأسفل ثم فعّله.</div>`; $("#skh").innerHTML = ""; return; }
+  if (!c.on) { $("#skn").innerHTML = `<div class="cx-note">السيخ اليومي غير مفعّل. افتح الإعداد بالأسفل («فتح للتعديل»)، وحدّد أصناف اللحم والدجاج ثم فعّله.</div>`; $("#skh").innerHTML = ""; return; }
   const showT = s => st.flt.test || !s.test, tTag = s => s.test ? ` <span class="cx-tag test">تجريبي</span>` : "";
   const kg = v => `<b class="num">${nf(v, 1).replace(/\.0$/, "")}</b> كجم`, hrs = ms => nf(ms / 36e5, 1).replace(/\.0$/, "");
   const diffTag = x => x.diff == null ? "—" : Math.abs(x.diff) < 0.05 ? `<span class="cx-tag ok">مطابق</span>`
