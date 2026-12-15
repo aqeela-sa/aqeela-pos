@@ -1100,14 +1100,14 @@ PAGES.eod = async () => {
   const t = A.bizDay(), pd = A.addDays(d, -7);
   page(`<div class="cx-ctl"><button class="cx-btn" id="eprev" aria-label="اليوم السابق">‹</button><button class="cx-btn" id="eday">${ic("cal")}<span>${dayN(d)} ${dFull(d)}</span></button><button class="cx-btn" id="enext" aria-label="اليوم التالي" ${d >= t ? "disabled" : ""}>›</button>
       ${d !== t ? `<button class="cx-btn" id="etoday">اليوم</button>` : ""}<span class="cx-sp"></span><button class="cx-sw ${st.flt.test ? "on" : ""}" id="ex" type="button"><i></i>إظهار التجريبي</button></div><div id="eb">${loadingCards(6, 220)}</div>`,
-    { sub: "ملخص اليوم التشغيلي كاملاً في صفحة واحدة: اطبعه أو أرسله في واتساب", acts: `<button class="cx-btn" id="ewa">${ic("chat")}واتساب</button><button class="cx-btn" id="epr">${ic("print")}طباعة</button>${expBtn()}` });
+    { sub: "ملخص اليوم التشغيلي كاملاً في صفحة واحدة: نزّله PDF أو أرسله في واتساب", acts: `<button class="cx-btn" id="ewa">${ic("chat")}واتساب</button><button class="cx-btn pri" id="epr">${ic("cloud")}تنزيل PDF</button>${expBtn()}` });
   bindExp();
   const goDay = x => { st.a = st.b = x; PAGES.eod(); };
   $("#eprev").onclick = () => goDay(A.addDays(d, -1)); $("#enext").onclick = () => d < t && goDay(A.addDays(d, 1)); $("#etoday") && ($("#etoday").onclick = () => goDay(t));
   $("#eday").onclick = e => picker(e.currentTarget, { mode: "day", a: d, b: d, onPick: a => goDay(a) });
   $("#ex").onclick = () => { st.flt.test = !st.flt.test; save(); PAGES.eod(); };
   $("#ewa").onclick = () => EOD ? open("https://wa.me/?text=" + encodeURIComponent(EOD.wa), "_blank", "noopener") : null;
-  $("#epr").onclick = () => eodPrint();
+  $("#epr").onclick = e => eodPdf(e.currentTarget);
   const showT = x => st.flt.test || !x.test;
   let all, prev, shifts;
   try { [all, prev, shifts] = await Promise.all([load(d, d), load(pd, pd), load(d, d, "shifts")]); } catch (e) { $("#eb").innerHTML = errBox(e); return; }
@@ -1208,16 +1208,42 @@ PAGES.eod = async () => {
     hrs.length ? `` : null, hrs.length ? `ساعة الذروة: ${hrLab(peak)} (${ni(hm[peak].n)} طلب)` : null];
   EOD = { d, wa: W.filter(x => x !== null).join("\n").replace(/\n{3,}/g, "\n\n") };
 };
-/* الطباعة: نفس التقرير في صفحة نظيفة (بدون القائمة والأزرار) */
-function eodPrint() {
-  const el = root.querySelector("#eodr"); if (!el) return;
-  const css = [...document.querySelectorAll('link[rel="stylesheet"]')].map(l => `<link rel="stylesheet" href="${l.href}">`).join("");
-  const f = document.createElement("iframe"); f.style.cssText = "position:fixed;width:0;height:0;border:0;inset-inline-start:-9999px"; document.body.append(f);
-  const doc = f.contentDocument; doc.open();
-  doc.write(`<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>نهاية اليوم ${EOD?.d || ""}</title>${css}<style>body{background:#fff;margin:0;padding:14px}.cx-card,.cx-st{box-shadow:none;break-inside:avoid}.eod-g{grid-template-columns:1fr 1fr!important;gap:12px}.cx-card.s2{grid-column:1/-1}.cx-card{padding:14px}.cx-stats{grid-template-columns:repeat(3,1fr)}.cx-tip{display:none}@page{size:A4;margin:10mm}</style></head><body class="cx-print"><div class="cx">${el.outerHTML}</div></body></html>`);
-  doc.close();
-  const go = () => { try { f.contentWindow.focus(); f.contentWindow.print(); } catch {} setTimeout(() => f.remove(), 60000); };
-  (doc.fonts?.ready || Promise.resolve()).then(() => setTimeout(go, 400));
+/* تنزيل التقرير ملف PDF (A4): كل قسم يُرسم صورة كما يظهر في المتصفح (العربي سليم)، ويُرتَّب في الصفحات بدون أن ينقسم قسم بين صفحتين */
+const loadJs = (src, g) => new Promise((res, rej) => { if (window[g]) return res(window[g]); const s = document.createElement("script"); s.src = src; s.onload = () => res(window[g]); s.onerror = () => { s.remove(); rej(new Error("load")); }; document.head.append(s); });
+async function eodPdf(btn) {
+  const el = root.querySelector("#eodr"); if (!el || !EOD) return;
+  const lbl = btn.innerHTML; btn.disabled = true; btn.innerHTML = `${ic("cloud")}جارٍ التجهيز…`;
+  let box;
+  try {
+    const [H] = await Promise.all([loadJs("https://cdn.jsdelivr.net/npm/html-to-image@1.11.11/dist/html-to-image.js", "htmlToImage"), loadJs("https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js", "jspdf")]);
+    /* نسخة بعرض ثابت خارج الشاشة: عمودان مثل الورقة */
+    box = document.createElement("div"); box.className = "cx eod-pdf"; box.style.cssText = "position:fixed;top:0;left:-10000px;width:780px;background:#fff;padding:0;z-index:-1";
+    const c = el.cloneNode(true); c.removeAttribute("id"); box.append(c); document.body.append(box);
+    await (document.fonts?.ready || Promise.resolve()); await new Promise(r => setTimeout(r, 120));
+    /* الأقسام بالترتيب: العنوان والتنبيهات، ثم المربعات، ثم كل بطاقة (البطاقات الصغيرة متجاورة اثنتين اثنتين) */
+    const blocks = [], g = c.querySelector(".eod-g");
+    [...c.children].filter(x => x !== g).forEach(x => blocks.push([x]));
+    let pair = [];
+    [...g.children].forEach(x => { if (x.classList.contains("s2")) { if (pair.length) blocks.push(pair); pair = []; blocks.push([x]); } else { pair.push(x); if (pair.length === 2) { blocks.push(pair); pair = []; } } });
+    if (pair.length) blocks.push(pair);
+    const { jsPDF } = window.jspdf, pdf = new jsPDF({ unit: "mm", format: "a4", orientation: "portrait" }), W = 190, M = 10, PH = 297 - M - 8;
+    let y = M, page = 1;
+    for (const B of blocks) {
+      /* بطاقتان متجاورتان تُرسمان في صف واحد */
+      let node = B[0];
+      if (B.length > 1) { node = document.createElement("div"); node.className = "eod-row"; B.forEach(x => node.append(x)); c.append(node); }
+      const cv = await H.toCanvas(node, { pixelRatio: 2, backgroundColor: "#ffffff", cacheBust: false });
+      let w = W, h = cv.height * W / cv.width;
+      if (h > PH - M) { h = PH - M; w = cv.width * h / cv.height; }
+      if (y + h > PH && y > M) { pdf.addPage(); page++; y = M; }
+      pdf.addImage(cv.toDataURL("image/jpeg", 0.92), "JPEG", M + (W - w) / 2, y, w, h);
+      y += h + 4;
+    }
+    const n = pdf.getNumberOfPages();
+    for (let i = 1; i <= n; i++) { pdf.setPage(i); pdf.setFontSize(8); pdf.setTextColor(150); pdf.text(`${EOD.d}  ·  ${i} / ${n}`, 105, 292, { align: "center" }); }
+    pdf.save(`نهاية-اليوم-${EOD.d}.pdf`);
+  } catch (e) { A.toast("تعذّر تجهيز ملف PDF — تأكد من الاتصال بالإنترنت وحاول مرة ثانية", true); }
+  finally { box?.remove(); btn.disabled = false; btn.innerHTML = lbl; }
 }
 
 /* ---------- الورديات ---------- */
