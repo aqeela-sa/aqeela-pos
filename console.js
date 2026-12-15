@@ -4,6 +4,8 @@
    تُحمَّل عند فتح اللوحة فقط، وتعتمد على دوال الكاشير عبر الكائن A. */
 
 import { SK_T, SK_KEYS, skCfg, skDay } from "./skewer.js?v=2";
+import { LOY_EXP_DAYS, LOY_EXP_FROM } from "./loycalc.js?v=2";
+const lyExp = c => c.expDays == null || c.expDays === "" ? LOY_EXP_DAYS : +c.expDays || 0;
 let A, root, ro, st;
 const $ = s => root.querySelector(s), $$ = s => [...root.querySelectorAll(s)];
 const ls = { get: (k, d) => { try { const v = localStorage.getItem("cx_" + k); return v === null ? d : JSON.parse(v); } catch { return d; } }, set: (k, v) => { try { localStorage.setItem("cx_" + k, JSON.stringify(v)); } catch {} } };
@@ -1180,6 +1182,7 @@ PAGES.loyalty = async () => {
       <label><span id="ly_vl">قيمة المكافأة</span><input class="cx-in" id="ly_v" type="number" min="1" step="0.5" value="${c.value}"></label>
       <label>أقل مبلغ للطلب ليُحسب ختماً (ر.س)<input class="cx-in" id="ly_m" type="number" min="0" step="1" value="${c.min}"></label>
       <label class="cx-ck"><input type="checkbox" id="ly_d" ${c.perDay ? "checked" : ""}> ختم واحد فقط في اليوم لكل عميل (يمنع تقسيم الطلب لجمع الأختام)</label>
+      <label>صلاحية المكافأة (يوم)<input class="cx-in" id="ly_x" type="number" min="0" max="365" step="1" value="${lyExp(c)}"><small>تُحسب من يوم اكتمال البطاقة، وتُصرف الأقدم أولاً، والمنتهية تسقط تلقائياً. صفر = بلا انتهاء. المكافآت التي كانت قبل بدء هذا الشرط (<span class="num">${esc(c.expFrom || LOY_EXP_FROM)}</span>) تُحسب من ذلك اليوم.</small></label>
       <label>احتساب الطلبات من تاريخ<input class="cx-in" id="ly_f" type="date" value="${esc(c.from || "")}"><small>الطلبات قبل هذا التاريخ لا تُحسب. اتركه فارغاً ليبدأ العملاء بأختام طلباتهم السابقة المسجّلة بالجوال.</small></label>
       <label>أرقام الموظفين والشركاء<textarea class="cx-in" id="ly_st" rows="3" dir="ltr" placeholder="05xxxxxxxx — رقم في كل سطر" style="min-height:76px;padding:8px 12px">${esc((c.staff || []).join("\n"))}</textarea><small>هذه الأرقام لا تجمع أختاماً ولا تأخذ مكافآت، ويظهر للكاشير «رقم موظف» عند كتابتها، وتُنبَّه في «مراجعة التلاعب» إن استُخدمت.</small></label>
       <div class="cx-lypv" id="ly_pv"></div>
@@ -1188,15 +1191,20 @@ PAGES.loyalty = async () => {
       <li>يكتب الكاشير جوال العميل في شاشة الدفع، فتظهر أختامه فوراً.</li>
       <li>كل طلب مدفوع برقم الجوال يضيف ختماً، ما عدا طلبات لوكيت وهنقرستيشن والطلبات الأقل من الحد الأدنى.</li>
       <li>عند اكتمال الأختام يظهر للكاشير تنبيه كبير لا يُكمَل الدفع قبل أن يختار «استخدم المكافأة» (يُطبَّق الخصم دون رمز المدير وتُخصم الأختام) أو «العميل يؤجّلها» (تبقى المكافأة للعميل، ويُسجَّل التأجيل باسم الكاشير في «الخصومات والإلغاءات»).</li>
+      <li>في الطلب الذي يكمل البطاقة تظهر للكاشير نافذة «هذا الطلب يكمل بطاقة العميل» ليخبره أن طلبه القادم عليه المكافأة، وتُغلق بضغطة «أخبرت العميل» دون إيقاف الدفع.</li>
+      <li>يستطيع العميل تأجيل أكثر من مكافأة، لكن تُستخدم <b>مكافأة واحدة فقط في اليوم</b>، والباقي يبقى للأيام التالية.</li>
+      <li>المكافأة صالحة عدد الأيام المحدد من يوم اكتمال البطاقة، وتُصرف الأقدم أولاً؛ تاريخ الانتهاء يظهر للكاشير ويُطبع في الإيصال.</li>
       <li>تُطبع بطاقة الأختام في إيصال العميل، وتظهر في صفحة العملاء.</li>
       <li>الأختام تُحسب من طلبات العميل المحفوظة نفسها، فلا يمكن تعديلها يدوياً ولا تختلف بين الأجهزة.</li></ul></div></div>
     <div id="lys">${loadingTable()}</div>`, { sub: "بطاقة أختام رقمية برقم جوال العميل: كل عدد من الطلبات يعطيه مكافأة" });
   const pv = () => { const k = $("#ly_k").value, v = +$("#ly_v").value || 0, ev = +$("#ly_ev").value || 0, m = +$("#ly_m").value || 0;
     $("#ly_vl").textContent = k === "pct" ? "نسبة الخصم (%)" : "مبلغ الخصم (ر.س)";
-    $("#ly_pv").innerHTML = `كل <b class="num">${ev}</b> طلبات${m ? ` (كل طلب <span class="num">${nf(m)}</span> ر.س أو أكثر${$("#ly_d").checked ? "، ختم واحد في اليوم" : ""})` : ""} = <b>${k === "pct" ? `خصم <span class="num">${v}</span>%` : `خصم <span class="num">${nf(v)}</span> ر.س`}</b> على الطلب التالي.`; };
-  ["ly_k", "ly_v", "ly_ev", "ly_m", "ly_d"].forEach(id => { $("#" + id).oninput = pv; $("#" + id).onchange = pv; }); pv();
+    const xd = Math.round(+$("#ly_x").value || 0);
+    $("#ly_pv").innerHTML = `كل <b class="num">${ev}</b> طلبات${m ? ` (كل طلب <span class="num">${nf(m)}</span> ر.س أو أكثر${$("#ly_d").checked ? "، ختم واحد في اليوم" : ""})` : ""} = <b>${k === "pct" ? `خصم <span class="num">${v}</span>%` : `خصم <span class="num">${nf(v)}</span> ر.س`}</b> على الطلب التالي${xd ? `، صالحة <span class="num">${xd}</span> يوماً` : ""}. مكافأة واحدة في اليوم.`; };
+  ["ly_k", "ly_v", "ly_ev", "ly_m", "ly_d", "ly_x"].forEach(id => { $("#" + id).oninput = pv; $("#" + id).onchange = pv; }); pv();
   $("#lyf").onsubmit = async e => { e.preventDefault();
-    const v = { on: $("#ly_on").checked, every: Math.round(+$("#ly_ev").value), kind: $("#ly_k").value === "pct" ? "pct" : "amt", value: +$("#ly_v").value, min: Math.max(0, +$("#ly_m").value || 0), perDay: $("#ly_d").checked, from: $("#ly_f").value || "" };
+    const v = { on: $("#ly_on").checked, every: Math.round(+$("#ly_ev").value), kind: $("#ly_k").value === "pct" ? "pct" : "amt", value: +$("#ly_v").value, min: Math.max(0, +$("#ly_m").value || 0), perDay: $("#ly_d").checked, from: $("#ly_f").value || "",
+      expDays: Math.max(0, Math.min(365, Math.round(+$("#ly_x").value || 0))), expFrom: c.expFrom || LOY_EXP_FROM };
     const stIn = $("#ly_st").value.split(/[\s,،]+/).map(x => x.trim()).filter(Boolean), stBad = stIn.filter(x => !/^05\d{8}$/.test(normPh(x)));
     if (stBad.length) return A.toast("رقم غير صحيح في أرقام الموظفين: " + stBad[0], true);
     v.staff = [...new Set(stIn.map(normPh))];
@@ -1212,20 +1220,34 @@ PAGES.loyalty = async () => {
   const ready = C.filter(x => x.loy.rewards), near = C.filter(x => !x.loy.rewards && x.loy.stamps >= x.loy.every - 2 && x.loy.stamps > 0);
   const used = L.filter(o => o.discount && o.discount.by === "loyalty" && o.status !== "void" && !o.test && (!c.from || o.day >= c.from)), given = used.reduce((t, o) => t + (+o.discount.amount || 0), 0);
   const list = [...ready, ...near.sort((a, b) => b.loy.stamps - a.loy.stamps)];
+  /* rewards running out in the next 7 days (a reminder by WhatsApp brings the customer back before it is lost) */
+  const today = A.bizDay(), lim = A.addDays(today, 7), dd = d => d ? d.split("-").reverse().join("/") : "", left = d => Math.round((new Date(d + "T12:00:00Z") - new Date(today + "T12:00:00Z")) / 864e5);
+  const soon = C.filter(x => x.loy.R?.some(r => r.exp && r.exp <= lim)).map(x => ({ ...x, sx: x.loy.R.filter(r => r.exp && r.exp <= lim) })).sort((a, b) => a.loy.next < b.loy.next ? -1 : 1);
   $("#lys").innerHTML = `${c.on ? "" : `<div class="cx-note warn" style="margin-bottom:14px">البرنامج غير مفعّل: لا تظهر الأختام في الكاشير. الأرقام أدناه لو كان مفعّلاً بهذا الإعداد.</div>`}
     <div class="cx-stats"><div class="cx-st"><span>عملاء في البرنامج</span><b class="num">${ni(mem.length)}</b><small>جمعوا ختماً واحداً على الأقل</small></div>
       <div class="cx-st"><span>مكافآت جاهزة الآن</span><b class="num">${ni(ready.reduce((t, x) => t + x.loy.rewards, 0))}</b><small>${ni(ready.length)} عميل</small></div>
       <div class="cx-st"><span>مكافآت استُخدمت</span><b class="num">${ni(used.length)}</b><small>بقيمة <span class="num">${nf(given)}</span> ر.س</small></div>
-      <div class="cx-st"><span>قريبون من المكافأة</span><b class="num">${ni(near.length)}</b><small>باقي لهم طلب أو طلبان</small></div></div>
+      <div class="cx-st"><span>قريبون من المكافأة</span><b class="num">${ni(near.length)}</b><small>باقي لهم طلب أو طلبان</small></div>
+      <div class="cx-st"><span>تنتهي خلال ٧ أيام</span><b class="num">${ni(soon.reduce((t, x) => t + x.sx.length, 0))}</b><small>${ni(soon.length)} عميل</small></div></div>
+    <div class="cx-tcard" style="margin-bottom:16px"><div class="cx-tbar"><h3>مكافآت تنتهي خلال ٧ أيام</h3><span style="color:#71717A;font-size:13px">ذكّرهم بواتساب قبل أن تضيع المكافأة</span></div><div id="lyexp"></div></div>
     <div class="cx-tcard"><div class="cx-tbar"><h3>عملاء لهم مكافأة أو قريبون منها</h3><span style="color:#71717A;font-size:13px">راسلهم بواتساب لتشجيعهم على الزيارة</span></div><div id="lyt"></div></div>
     <div id="lyx"></div>`;
   table("#lyt", "loyalty", [
     { k: "name", t: "العميل", f: x => x.name ? `<b>${esc(x.name)}</b>` : `<span style="color:#A1A1AA">بدون اسم</span>` },
     { k: "phone", t: "الجوال", f: x => `<span class="num">${x.phone}</span>`, x: x => x.phone },
-    { k: "st", t: "الأختام", num: 1, sv: x => x.loy.bal, f: x => `<span class="num">${x.loy.stamps}/${x.loy.every}</span>${x.loy.rewards ? ` <span class="cx-tag ok">مكافأة جاهزة${x.loy.rewards > 1 ? ` ×${x.loy.rewards}` : ""}</span>` : ""}`, x: x => `${x.loy.stamps}/${x.loy.every}` },
+    { k: "st", t: "الأختام", num: 1, sv: x => x.loy.bal, f: x => `<span class="num">${x.loy.stamps}/${x.loy.every}</span>${x.loy.rewards ? ` <span class="cx-tag ok">مكافأة جاهزة${x.loy.rewards > 1 ? ` ×${x.loy.rewards}` : ""}</span>${x.loy.next ? `<br><small class="cx-hint">${x.loy.rewards > 1 ? "أقربها " : ""}صالحة حتى <span class="num">${dd(x.loy.next)}</span></small>` : ""}` : ""}`, x: x => `${x.loy.stamps}/${x.loy.every}` },
     { k: "last", t: "آخر طلب", f: x => `<span class="num">${A.bizDay(x.last)}</span> <small style="color:#A1A1AA">${ago(x.last)}</small>`, x: x => A.bizDay(x.last) },
     { k: "wa", t: "", f: x => `<a class="cx-btn sm" href="https://wa.me/966${x.phone.slice(1)}?text=${encodeURIComponent(x.loy.rewards ? `مرحباً${x.name ? " " + x.name : ""}، لديك مكافأة في ${A.S.config?.store?.name || "مطعمنا"}: ${A.loyRewardTxt(c)} على طلبك القادم 🎁` : `مرحباً${x.name ? " " + x.name : ""}، باقي لك ${x.loy.every - x.loy.stamps} ${x.loy.every - x.loy.stamps === 1 ? "طلب" : "طلبات"} على مكافأتك في ${A.S.config?.store?.name || "مطعمنا"}: ${A.loyRewardTxt(c)} ⭐`)}" target="_blank" rel="noopener">واتساب</a>`, x: () => "" }],
     list, { sort: "st", pageSize: 50, onRow: x => custDrawer(x, x.loy), title: "عملاء الولاء", empty: "لا يوجد عملاء لهم مكافأة أو قريبون منها بعد." });
+  const store = A.S.config?.store?.name || "مطعمنا";
+  table("#lyexp", "loyexp", [
+    { k: "name", t: "العميل", f: x => x.name ? `<b>${esc(x.name)}</b>` : `<span style="color:#A1A1AA">بدون اسم</span>`, x: x => x.name || "" },
+    { k: "phone", t: "الجوال", f: x => `<span class="num">${x.phone}</span>`, x: x => x.phone },
+    { k: "n", t: "تنتهي", num: 1, sv: x => x.sx.length, f: x => `<span class="num">${x.sx.length}</span> ${x.sx.length === 1 ? "مكافأة" : "مكافآت"}${x.loy.rewards > x.sx.length ? ` <small class="cx-hint">من <span class="num">${x.loy.rewards}</span></small>` : ""}`, x: x => x.sx.length },
+    { k: "exp", t: "تاريخ الانتهاء", sv: x => x.loy.next, f: x => `<span class="num">${dd(x.loy.next)}</span> <span class="cx-tag ${left(x.loy.next) <= 2 ? "bad" : "warn"}">${left(x.loy.next) <= 0 ? "تنتهي اليوم" : `باقي <span class="num">${left(x.loy.next)}</span> ${left(x.loy.next) === 1 ? "يوم" : "أيام"}`}</span>`, x: x => x.loy.next },
+    { k: "last", t: "آخر طلب", f: x => `<span class="num">${A.bizDay(x.last)}</span> <small style="color:#A1A1AA">${ago(x.last)}</small>`, x: x => A.bizDay(x.last) },
+    { k: "wa", t: "", f: x => `<a class="cx-btn sm" href="https://wa.me/966${x.phone.slice(1)}?text=${encodeURIComponent(`مرحباً${x.name ? " " + x.name : ""}، تذكير من ${store}: مكافأتك ${A.loyRewardTxt(c)} تنتهي بتاريخ ${dd(x.loy.next)} — نتشرف بزيارتك قبلها 🎁`)}" target="_blank" rel="noopener">واتساب</a>`, x: () => "" }],
+    soon, { sort: "exp", dir: 1, pageSize: 50, onRow: x => custDrawer(x, x.loy), title: "مكافآت تنتهي خلال 7 أيام", empty: "لا توجد مكافآت تنتهي خلال الأيام السبعة القادمة." });
   loyAuditDraw(L, C, c);
 };
 /* ---------- مراجعة التلاعب في برنامج الولاء ----------

@@ -4,10 +4,10 @@
 import * as F from "./fb.js";
 import { firebaseConfig } from "./firebase-config.js";
 import { orderDays } from "./ordcache.js?v=1";
-import { loyCalc as loyCalcCore } from "./loycalc.js?v=1";
+import { loyCalc as loyCalcCore, LOY_EXP_DAYS } from "./loycalc.js?v=2";
 import { SK_T, SK_KEYS, skCfg, skLoaded } from "./skewer.js?v=2";
 
-const VERSION = "2.23.2";
+const VERSION = "2.24.0";
 /* the screen language (per device): Arabic or English; the receipt and kitchen ticket stay Arabic */
 const isEn = () => !!(window.aqLang && window.aqLang() === "en");
 const langLink = id => `<button type="button" class="link" id="${id}" data-noi18n style="color:var(--mut);font-size:14px">${isEn() ? "العربية" : "English"}</button>`;
@@ -743,8 +743,27 @@ const isLoyDisc = d => !!(d && d.by === "loyalty");
 const loyRewardTxt = (c = loyCfg()) => c.kind === "pct" ? `خصم ${c.value}%` : `خصم ${m2(c.value)} ر.س`;
 /* the staff's own numbers (برنامج الولاء ← أرقام الموظفين) never collect stamps or rewards */
 const loyStaff = (phone, c = loyCfg()) => !!phone && (c.staff || []).includes(phone);
-/* the card itself is computed in loycalc.js, the same code AQ ACC uses */
-const loyCalc = (orders, c = loyCfg(), test = false) => loyCalcCore(orders, c, test);
+/* the card itself is computed in loycalc.js, the same code AQ ACC uses; expiry and «one reward a day» go by the business day */
+const loyCalc = (orders, c = loyCfg(), test = false) => loyCalcCore(orders, c, test, bizDay());
+const loyExpDays = (c = loyCfg()) => c.expDays == null || c.expDays === "" ? LOY_EXP_DAYS : +c.expDays || 0;
+/* «صالحة حتى …» for the nearest reward, and the line shown when a reward was already used today (one a business day) */
+const loyExpTxt = k => k.next ? `صالحة حتى <span class="num">${dmy(k.next)}</span>` : "";
+const loyTodayBox = (k, c) => `<div class="loy gift">${ic("gift")}<span><b>استخدم العميل مكافأة اليوم</b> — مكافأة واحدة فقط في اليوم. باقي له <span class="num">${k.rewards}</span> ${k.rewards === 1 ? "مكافأة" : "مكافآت"} (${loyRewardTxt(c)}) يستخدمها من الغد${k.next ? ` · ${loyExpTxt(k)}` : ""}</span></div>`;
+/* ---------- تنبيه «هذا الطلب يكمل بطاقة العميل» ----------
+   يظهر عند الدفع في الطلب الذي يكمل الأختام، حتى يخبر الكاشير العميل أن طلبه القادم عليه المكافأة ويشجّعه على الرجوع قريباً.
+   لا يوقف الدفع: يُغلق بضغطة «أخبرت العميل»، ويظهر مرة واحدة للطلب نفسه */
+function loyDoneShow(k, c, onOk) {
+  const ov = $("#ov"); if (!ov || $("#loydone") || $("#loygate")) return;
+  const el = document.createElement("div"); el.className = "loygate lg-done"; el.id = "loydone"; const n = k.rewards + 1, ed = loyExpDays(c);
+  el.innerHTML = `<div class="lg-card" role="alertdialog" aria-modal="true"><div class="lg-ic">${ic("star")}</div>
+    <h3>هذا الطلب يكمل بطاقة العميل 🎉</h3>
+    <div class="lg-amt">طلبه القادم عليه ${loyRewardTxt(c)}</div>
+    <p>أخبر العميل الآن، وشجّعه على الرجوع قريباً${ed ? ` — المكافأة صالحة <span class="num">${ed}</span> يوماً` : ""}.</p>
+    ${n > 1 ? `<p class="lg-prev">سيصبح له <span class="num">${n}</span> مكافآت — تُستخدم مكافأة واحدة فقط في اليوم</p>` : ""}
+    <div class="lg-b"><button class="btn lg-use" id="lgok">${ic("check")}أخبرت العميل</button></div></div>`;
+  ov.append(el);
+  $("#lgok").onclick = () => { el.remove(); onOk(); };
+}
 /* طلبات العميل من الخادم (مع ما لم يُرفع بعد من هذا الجهاز). fromCache: بدون إنترنت، فالنتيجة غير مؤكدة ولا تُستخدم بها مكافأة */
 /* LOY keeps the server's answer for a minute (the phone is typed letter by letter); the orders of this device (today's and this
    shift's, as they are now: a reward just used, an order just voided) are laid over it on every call, so the stamps shown are
@@ -769,9 +788,9 @@ function loyHint(phone, r, k, c, earn) {
   const say = (cls, icn, html) => `<div class="loy say ${cls}">${ic(icn)}<span>${html}</span></div>`;
   if (k.staff) return say("warn", "person", "<b>رقم موظف</b> — لا يجمع أختاماً ولا يأخذ مكافآت");
   if (r.cache) return k.rewards ? say("warn", "gift", "<b>بدون إنترنت:</b> قد تكون للعميل مكافأة جاهزة — لا تُصرف الآن وتبقى له، أخبره أنها تنتظره في زيارته القادمة") : "";
-  if (k.rewards) return "";
   const cs = custSum(r.L), left = k.every - k.stamps;
-  if (earn && left === 1) return say("gold", "gift", `<b>هذا الطلب يكمل بطاقته!</b> أخبر العميل: ${loyRewardTxt(c)} جاهز له في طلبه القادم`);
+  if (earn && left === 1) return say("gold", "gift", `<b>هذا الطلب يكمل بطاقته!</b> أخبر العميل: ${loyRewardTxt(c)} جاهز له في طلبه القادم${k.rewards ? ` (سيصبح له <span class="num">${k.rewards + 1}</span> مكافآت)` : ""}`);
+  if (k.rewards) return "";
   if (earn && left === 2) return say("gold", "star", `<b>بعد هذا الطلب يبقى له طلب واحد</b> على ${loyRewardTxt(c)} — أخبره`);
   if (!cs.n) return say("new", "star", `<b>أول زيارة:</b> عرّفه بالبرنامج — كل <span class="num">${k.every}</span> طلبات = ${loyRewardTxt(c)}${earn ? "، وهذا أول ختم له" : ""}`);
   const away = cs.last ? Math.floor((Date.now() - (cs.last.ts || 0)) / 864e5) : 0;
@@ -794,6 +813,7 @@ function loyGateShow(g, k, c, onUse, onDefer) {
   el.innerHTML = `<div class="lg-card" role="alertdialog" aria-modal="true"><div class="lg-ic">${ic("gift")}</div>
     <h3>للعميل مكافأة جاهزة${k.rewards > 1 ? ` (<span class="num">${k.rewards}</span>)` : ""}</h3>
     <div class="lg-amt">${loyRewardTxt(c)} على هذا الطلب</div>
+    ${k.next || k.rewards > 1 ? `<p class="lg-prev">${[k.rewards > 1 ? "مكافأة واحدة فقط في اليوم" : "", k.next ? `${k.rewards > 1 ? "أقربها " : ""}${loyExpTxt(k)}` : ""].filter(Boolean).join(" · ")}</p>` : ""}
     <p>نبّه العميل الآن، ثم اختر ما يريده:</p>
     ${g.prev ? `<p class="lg-prev">أجّلها في زيارته السابقة (<span class="num">${dmy(g.prev.day || "")}</span>) — ذكّره بها مرة أخرى</p>` : ""}
     <div class="lg-b"><button class="btn lg-use" id="lguse">${ic("gift")}استخدم المكافأة</button><button class="btn ghost lg-def" id="lgdef">العميل يؤجّلها</button></div>
@@ -831,18 +851,19 @@ function loyBind(method, opt = {}) {
     box.innerHTML = `<div class="loy">${ic("star")}<span><b class="num">${k.stamps}</b> من <span class="num">${k.every}</span> أختام ${loyDots(k.stamps, k.every)}
       <small>${r.cache ? "بدون إنترنت: الرقم غير مؤكد" : k.rewards || k.staff ? "" : earn ? "هذا الطلب يضيف ختماً" : tot < +c.min ? `الطلب أقل من <span class="num">${m2(c.min)}</span> ر.س فلا يضيف ختماً` : isAgg(S.cart.type) ? "" : "حصل على ختم اليوم"}</small></span></div>
       ${loyHint(d, r, k, c, earn)}
-      ${k.rewards && !r.cache ? `<div class="loy gift">${ic("gift")}<span><b>للعميل مكافأة جاهزة${k.rewards > 1 ? ` (<span class="num">${k.rewards}</span>)` : ""}:</b> ${loyRewardTxt(c)}${deferred ? ` <small class="lg-dn">أجّلها العميل</small>` : ""}</span><button class="btn sm" id="loyuse">استخدم المكافأة</button></div>` : ""}`;
+      ${k.rewards && !r.cache ? k.usedToday ? loyTodayBox(k, c) : `<div class="loy gift">${ic("gift")}<span><b>للعميل مكافأة جاهزة${k.rewards > 1 ? ` (<span class="num">${k.rewards}</span>)` : ""}:</b> ${loyRewardTxt(c)}${k.next ? ` <small>${loyExpTxt(k)}</small>` : ""}${deferred ? ` <small class="lg-dn">أجّلها العميل</small>` : ""}</span><button class="btn sm" id="loyuse">استخدم المكافأة</button></div>` : ""}`;
     const use = () => {
+      if (k.usedToday) return toast("استخدم العميل مكافأة اليوم — مكافأة واحدة فقط في اليوم", true);
       if (cur && !isLoyDisc(cur) && !confirm("على الطلب خصم آخر. استبداله بمكافأة الولاء؟")) return;
       S.cart.phone = d; S.cart.name = ($(nmSel)?.value || "").trim(); S.cart.loyDefer = null;
       S.cart.discount = { kind: c.kind === "pct" ? "pct" : "amt", value: +c.value, reason: "مكافأة الولاء", by: "loyalty", phone: d, at: Date.now() };
       drawCart(); redraw(); };
     const u = $("#loyuse"); if (u) u.onclick = use;
-    if (k.rewards && !r.cache && !deferred) {
+    if (k.rewards && !r.cache && !deferred && !k.usedToday) {
       const g = { phone: d, inp: opt.inp, prev: loyLastDefer(r.L) }; g.reshow = () => loyGateShow(g, k, c, use, def);
       const def = x => { S.cart.loyDefer = x; S.cart.phone = d; S.cart.name = ($(nmSel)?.value || "").trim(); redraw(); };
       loyGateShow(g, k, c, use, def);
-    }
+    } else if (earn && k.stamps === k.every - 1 && S.cart.loyTold !== d) loyDoneShow(k, c, () => { S.cart.loyTold = d; });
   };
   const bindX = () => { const x = $("#loyx"); if (x) x.onclick = () => { S.cart.phone = normPhone(inp.value.trim()); S.cart.name = ($(nmSel)?.value || "").trim(); S.cart.discount = null; drawCart(); redraw(); }; };
   inp.addEventListener("input", () => { clearTimeout(tmr); tmr = setTimeout(show, 350); });
@@ -876,22 +897,23 @@ function loyOpenBind(method, ord, redraw, back) {
     let r; try { r = await loyFetch(d); } catch (e) { if ($("#ploy") === box) { LG = null; box.innerHTML = `<div class="loy hint">${ic("star")}تعذّر التحقق من الأختام الآن</div>`; } return; }
     if ($("#ploy") !== box) return;
     LG = null;
-    const k = loyCalc(r.L, c, S.device.test), deferred = !!ord.loyDefer;
+    const k = loyCalc(r.L.filter(o => o.id !== ord.id), c, S.device.test), deferred = !!ord.loyDefer, earn = !r.cache && loyEarns(r, +ord.total || 0, PTT || ord.type);
     box.innerHTML = `<div class="loy">${ic("star")}<span><b class="num">${k.stamps}</b> من <span class="num">${k.every}</span> أختام ${loyDots(k.stamps, k.every)}
       <small>${r.cache ? "بدون إنترنت: الرقم غير مؤكد" : ""}</small></span></div>
-      ${loyHint(d, r, k, c, !r.cache && loyEarns(r, +ord.total || 0, PTT || ord.type))}
-      ${k.rewards && !r.cache ? `<div class="loy gift">${ic("gift")}<span><b>للعميل مكافأة جاهزة${k.rewards > 1 ? ` (<span class="num">${k.rewards}</span>)` : ""}:</b> ${loyRewardTxt(c)}${deferred ? ` <small class="lg-dn">أجّلها العميل</small>` : ""}</span><button class="btn sm" id="loyuse">استخدم المكافأة</button></div>` : ""}`;
+      ${loyHint(d, r, k, c, earn)}
+      ${k.rewards && !r.cache ? k.usedToday ? loyTodayBox(k, c) : `<div class="loy gift">${ic("gift")}<span><b>للعميل مكافأة جاهزة${k.rewards > 1 ? ` (<span class="num">${k.rewards}</span>)` : ""}:</b> ${loyRewardTxt(c)}${k.next ? ` <small>${loyExpTxt(k)}</small>` : ""}${deferred ? ` <small class="lg-dn">أجّلها العميل</small>` : ""}</span><button class="btn sm" id="loyuse">استخدم المكافأة</button></div>` : ""}`;
     const use = () => {
+      if (k.usedToday) return toast("استخدم العميل مكافأة اليوم — مكافأة واحدة فقط في اليوم", true);
       if (cur && !confirm("على الطلب خصم آخر. استبداله بمكافأة الولاء؟")) return;
       const u = $("#loyuse"); if (u) u.disabled = true; delete ord.loyDefer;
       loyOpenSet(ord, { kind: c.kind === "pct" ? "pct" : "amt", value: +c.value, reason: "مكافأة الولاء", by: "loyalty", phone: d, at: Date.now() }, method, rd);
     };
     const u = $("#loyuse"); if (u) u.onclick = use;
-    if (k.rewards && !r.cache && !deferred) {
+    if (k.rewards && !r.cache && !deferred && !k.usedToday) {
       const g = { ord: ord.id, dphone: d, back, prev: loyLastDefer(r.L.filter(o => o.id !== ord.id)) }, def = x => { ord.loyDefer = x; rd(); };
       g.reshow = () => loyGateShow(g, k, c, use, def);
       loyGateShow(g, k, c, use, def);
-    }
+    } else if (earn && k.stamps === k.every - 1 && !ord.loyTold) loyDoneShow(k, c, () => { ord.loyTold = 1; });
   })();
 }
 /* ---------- سجل العميل: من هو العميل الذي كُتب جواله ----------
@@ -1101,7 +1123,7 @@ async function complete(method, given, change, ord, pays) {
     if (ord.prep === "open") Object.assign(u, { prep: "done", deliveredAt: u.paidAt, deliveredBy: S.cashier.name });
     /* the stamp card on the receipt of a phone or driver order too, now that it is paid */
     { const lr_ = ord.phone && loyCfg().on ? LOY.get(ord.phone) : null;
-      if (lr_ && !lr_.cache && Date.now() - lr_.t < 30 * 60e3) { const k = loyCalc([...loyLocal(ord.phone, lr_.L).filter(x => x.id !== ord.id), { ...ord, ...u }], loyCfg(), !!ord.test); u.loy = { s: k.stamps, of: k.every, r: k.rewards }; } }
+      if (lr_ && !lr_.cache && Date.now() - lr_.t < 30 * 60e3) { const k = loyCalc([...loyLocal(ord.phone, lr_.L).filter(x => x.id !== ord.id), { ...ord, ...u }], loyCfg(), !!ord.test); u.loy = { s: k.stamps, of: k.every, r: k.rewards, x: k.next || "" }; } }
     const o = Object.assign(ord, u); o.code = receiptCode(o); u.code = o.code;
     fire(ordUpd(o.id, u), "دفع الطلب"); keepLocal(o); drawTop();
     showDone(o); if (S.device.autoPrint) autoPrint(o, { receipt: true, drawer: cashIn });
@@ -1111,7 +1133,7 @@ async function complete(method, given, change, ord, pays) {
   if (o.discount && isLoyDisc(o.discount)) o.discount = { ...o.discount, phone: o.phone || o.discount.phone };
   else if (S.cart.loyDefer && o.phone && S.cart.loyDefer.phone === o.phone) o.loyDefer = S.cart.loyDefer;
   { const lr_ = o.phone && loyCfg().on ? LOY.get(o.phone) : null;
-    if (lr_ && !lr_.cache && Date.now() - lr_.t < 30 * 60e3) { const k = loyCalc([...loyLocal(o.phone, lr_.L).filter(x => x.id !== o.id), o], loyCfg(), !!o.test); o.loy = { s: k.stamps, of: k.every, r: k.rewards }; } }
+    if (lr_ && !lr_.cache && Date.now() - lr_.t < 30 * 60e3) { const k = loyCalc([...loyLocal(o.phone, lr_.L).filter(x => x.id !== o.id), o], loyCfg(), !!o.test); o.loy = { s: k.stamps, of: k.every, r: k.rewards, x: k.next || "" }; } }
   o.code = receiptCode(o);
   fire(ordSet(o), "الطلب");
   keepLocal(o);
@@ -1306,7 +1328,7 @@ function showDone(o) {
   modal(`<div class="mdl-b"><div class="done"><div class="ck">${ic("check")}</div><div class="muted">تم تسجيل الطلب</div><div class="no num">${(o.no ?? "")}</div>
     <div class="dmeta"><span>${ic(TYPE_IC[o.type])}${TYPES.find(t => t[0] === o.type)[1]}</span><span>${ic(o.method === "cash" ? "cash" : isAgg(o.method) ? TYPE_IC[o.method] : "card")}${mLabel(o)}</span><span><b class="num">${m2(o.total)}</b> ر.س</span></div>
     ${chg ? `<div class="chg big"><span>الباقي للعميل</span><span class="num">${m2(o.change)}</span></div><p class="small muted" style="margin:6px 0 0">المستلم <span class="num">${m2(o.given)}</span> ر.س</p>` : ""}
-    ${o.loy ? `<div class="loy-done">${ic("star")}أختام العميل <b class="num">${o.loy.s}</b> من <span class="num">${o.loy.of}</span> ${loyDots(o.loy.s, o.loy.of)}${o.loy.r ? `<b>· مكافأة جاهزة للطلب القادم</b>` : ""}</div>` : ""}
+    ${o.loy ? `<div class="loy-done">${ic("star")}أختام العميل <b class="num">${o.loy.s}</b> من <span class="num">${o.loy.of}</span> ${loyDots(o.loy.s, o.loy.of)}${o.loy.r ? `<b>· ${o.loy.r > 1 ? `له <span class="num">${o.loy.r}</span> مكافآت (واحدة في اليوم)` : "مكافأة جاهزة للطلب القادم"}</b>${o.loy.x ? ` <small>${o.loy.r > 1 ? "أقربها " : ""}صالحة حتى <span class="num">${dmy(o.loy.x)}</span></small>` : ""}` : ""}</div>` : ""}
     <p id="prs" class="small muted" style="margin:10px 0 0;min-height:18px"></p></div></div>
     <div class="mdl-f split"><button class="btn ghost" id="rp">${ic("print")}الإيصال</button><button class="btn ghost" id="rk">${ic("fire")}المطبخ</button><button class="btn wide" data-close id="nw">طلب جديد</button></div>
     ${chg ? "" : `<div class="autobar"><i></i></div>`}`);
@@ -1780,7 +1802,11 @@ function receiptCanvas(o) {
     const k = Math.min(o.loy.of, 12), r = 15, gap = 12, w = k * 2 * r + (k - 1) * gap; let x = (W + w) / 2 - r; y += 10;
     for (let i = 0; i < k; i++) { g.beginPath(); g.arc(x, y + r, r, 0, Math.PI * 2); g.lineWidth = 3; if (i < o.loy.s) g.fill(); else g.stroke(); x -= 2 * r + gap; }
     y += 2 * r + 4;
-    ctr(o.loy.r ? "مكافأتك جاهزة في طلبك القادم" : `باقي ${o.loy.of - o.loy.s} ${o.loy.of - o.loy.s === 1 ? "طلب" : "طلبات"} على مكافأتك (${loyRewardTxt()})`, 22, 600); }
+    if (o.loy.r) {
+      ctr(o.loy.r > 1 ? `لديك ${o.loy.r} مكافآت: ${loyRewardTxt()} لكل منها` : `طلبك القادم عليه ${loyRewardTxt()}`, 24, 800);
+      if (o.loy.r > 1) ctr("تُستخدم مكافأة واحدة في اليوم", 22, 600);
+      if (o.loy.x) ctr(`${o.loy.r > 1 ? "أقربها صالحة" : "صالحة"} حتى ${dmy(o.loy.x)}`, 22, 600);
+    } else ctr(`باقي ${o.loy.of - o.loy.s} ${o.loy.of - o.loy.s === 1 ? "طلب" : "طلبات"} على مكافأتك (${loyRewardTxt()})`, 22, 600); }
   hr(false);
   ctr(st.thanks, 30, 700); ctr(`رقم الطلبات: ${st.phone}`, 26, 600);
   if (o.code) { y += 4; ctr(`رمز التحقق: ${o.code}`, 20, 500); }
