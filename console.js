@@ -1176,7 +1176,7 @@ PAGES.eod = async () => {
         <h4 style="margin:14px 0 6px">الخصومات: <span class="num">${ni(dsc.length)}</span> طلب · <span class="num">${nf(a.disc)}</span> ر.س</h4>
         ${dsc.length ? mini(["السبب", "المرات", "المبلغ"], why(dsc, o => o.discount.reason).map(([r, n]) => [esc(r), `<span class="num">${n}</span>`, `<span class="num">${nf(dsc.filter(o => (o.discount.reason || "—") === r).reduce((s, o) => s + o.discount.amount, 0))}</span>`])) : none("لا توجد خصومات")}`)}
       ${skc.on ? card("السيخ اليومي", sk.length ? mini(["", "المشكوك", "المتبقي", "الاستهلاك", "حسب الوصفة", "الفرق"], sk.flatMap(({ x }) => SK_KEYS.map(k => { const s = x[k];
-          return [`<b>${SK_T[k]}</b>`, kg(s.loaded), kg(s.left), kg(s.consumed), kg(s.theo), skTag(s)]; }))) + none("بالكيلو. الفرق السالب (أحمر) = عجز.") + (sk.some(({ x }) => SK_KEYS.some(k => x[k].left == null)) ? none("المتبقي يُسجَّل عند تقفيل الوردية.") : "") : none("لم يُسجَّل السيخ في هذا اليوم")) : ""}
+          return [`<b>${SK_T[k]}</b>`, kg(s.loaded), kg(s.left), kg(s.consumed), kg(s.theo), skTag(s)]; }))) + none("بالكيلو. الفرق السالب (أحمر) = عجز.") + (sk.some(({ x }) => SK_KEYS.some(k => x[k].left == null)) ? none("المتبقي يُسجَّل عند تقفيل الوردية.") : "") : none("لم يُسجَّل السيخ في هذا اليوم"), "s2") : ""}
       ${card("المبيعات بالساعة", hrs.length ? `${none(`ساعة الذروة: <b>${hrLab(peak)} – ${hrLab((peak + 1) % 24)}</b> · <b class="num">${ni(hm[peak].n)}</b> طلب · <b class="num">${nf(hm[peak].v)}</b> ر.س`)}${chart({ kind: "bar", labels: hrs.map(hrLab), tips: hrs.map(h => `${hrLab(h)} – ${hrLab((h + 1) % 24)}`), sub: hrs.map(h => `${hm[h].n} طلب`), series: [{ color: "#C1121F", values: hrs.map(h => r2(hm[h].v)) }] }, 200)}` : none("لا توجد مبيعات"), "s2")}
       ${card(`مقارنة بـ${pl}`, mini(["", "اليوم", pl, "التغيير"], [
         ["صافي المبيعات", `<b class="num">${nf(a.net)}</b>`, `<span class="num">${nf(p.net)}</span>`, chg(a.net, p.net)],
@@ -1185,7 +1185,7 @@ PAGES.eod = async () => {
         ["الأصناف المباعة", `<b class="num">${ni(a.qty)}</b>`, `<span class="num">${ni(p.qty)}</span>`, chg(a.qty, p.qty)],
         ["الخصومات", `<b class="num">${nf(a.disc)}</b>`, `<span class="num">${nf(p.disc)}</span>`, chg(a.disc, p.disc, 1)],
         ["الإلغاءات", `<b class="num">${nf(a.vT)}</b>`, `<span class="num">${nf(p.vT)}</span>`, chg(a.vT, p.vT, 1)],
-        ["نسبة التكلفة", `<b class="num">${pct(a.cpct)}</b>`, `<span class="num">${pct(p.cpct)}</span>`, chg(a.cpct, p.cpct, 1)]]))}
+        ["نسبة التكلفة", `<b class="num">${pct(a.cpct)}</b>`, `<span class="num">${pct(p.cpct)}</span>`, chg(a.cpct, p.cpct, 1)]]), "s2")}
     </div></div>`;
   drawCharts();
   /* التصدير: نفس الأقسام كجداول */
