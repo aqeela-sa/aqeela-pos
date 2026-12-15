@@ -6450,14 +6450,19 @@ function bankStmt(){
      transit account (2104) only, so the bank stays matched while the money is there. A movement out of exactly the same amount
      within 45 days after an unmatched transit receipt (or the reverse) is taken as its other half unless it is marked otherwise. */
   const trans = new Map(), sorted = L.slice().sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : n(a.seq) - n(b.seq));
+  /* what is still open of each transit: a marked movement settles the opposite ones first (a 15,000 received and sent on as
+     4,600 + 10,400), and what is left of it stays open; an unmarked movement is taken as the other half only when its amount
+     is exactly what is still open */
   { const open = [];
     sorted.forEach(t => { const amt = r2(n(t.cr) || n(t.dr)), dir = n(t.cr) > 0 ? 1 : -1;
       if (t.kind === "mada" || t.kind === "card" || t.kind === "fee" || !amt) return;
-      if (t.label === BT_TRANSIT){ const i = open.findIndex(x => x.amt === amt && x.dir === -dir && x.auto && btGap(x.date, t.date) <= 45);
-        if (i >= 0) open.splice(i, 1); else open.push({amt, dir, date:t.date, auto:true}); trans.set(t.id, "label"); return; }
+      const near = x => x.dir === -dir && x.left > 0.004 && btGap(x.date, t.date) <= 45;
+      if (t.label === BT_TRANSIT){ let rest = amt;
+        for (const x of open) if (rest > 0.004 && near(x)){ const k = Math.min(rest, x.left); x.left = r2(x.left - k); rest = r2(rest - k); }
+        if (rest > 0.004) open.push({left:rest, dir, date:t.date}); trans.set(t.id, "label"); return; }
       if (t.label) return;
-      const i = open.findIndex(x => x.amt === amt && x.dir === -dir && btGap(x.date, t.date) <= 45);
-      if (i >= 0){ open.splice(i, 1); trans.set(t.id, "auto"); } }); }
+      const x = open.find(x => near(x) && Math.abs(x.left - amt) < 0.005);
+      if (x){ x.left = 0; trans.set(t.id, "auto"); } }); }
   sorted.forEach(t => {
     const o = by.get(t.date) || {gross:0, fee:0, net:0, atm:0, out:0, in:0, trIn:0, trOut:0, bal:null, tx:[]};
     if (trans.has(t.id)){ o.trIn = r2(n(o.trIn) + n(t.cr)); o.trOut = r2(n(o.trOut) + n(t.dr)); }
