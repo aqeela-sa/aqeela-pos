@@ -1131,7 +1131,9 @@ PAGES.eod = async () => {
   const cm = {}; ok.forEach(o => { const c = cm[o.cashierName || "—"] ||= { n: 0, v: 0 }; c.n++; c.v += o.total; });
   const cash = Object.entries(cm).map(([k, x]) => ({ k, n: x.n, v: r2(x.v) })).sort((x, y) => y.v - x.v);
   /* أكثر الأصناف */
-  const { V } = itemsAgg(L), top = V.filter(x => x.q > 0 && x.cat !== "extras").sort((x, y) => y.q - x.q || y.net - x.net).slice(0, 10);
+  const { V } = itemsAgg(L), catN = Object.fromEntries(A.CATS), cats = [...A.CATS.map(([k]) => k), "—"].map(k => { const G = V.filter(x => (catN[x.cat] ? x.cat : "—") === k);
+    return { k, l: catN[k] || "أخرى", q: G.reduce((s2, x) => s2 + x.q, 0), v: r2(G.reduce((s2, x) => s2 + x.net, 0)) }; }).filter(x => x.q || x.v), catT = cats.reduce((s2, x) => s2 + x.v, 0);
+  const top = V.filter(x => x.q > 0 && x.cat !== "extras").sort((x, y) => y.q - x.q || y.net - x.net).slice(0, 10);
   /* الساعات (بترتيب اليوم التشغيلي) */
   const cut = A.S.config?.cutoff ?? 4, hm = {}; ok.forEach(o => { const h = new Date(o.ts).getHours(); const x = hm[h] ||= { n: 0, v: 0 }; x.n++; x.v += o.total; });
   const hrs = Object.keys(hm).map(Number).sort((x, y) => (x - cut + 24) % 24 - (y - cut + 24) % 24), peak = hrs.slice().sort((x, y) => hm[y].v - hm[x].v)[0];
@@ -1167,6 +1169,7 @@ PAGES.eod = async () => {
             [r.c.mode === "float" ? "العهدة (الكاش)" : "الكاش في الدرج", `<span class="num">${nf(r.c.expected)}</span>`, `<span class="num">${r.s.counted != null ? nf(r.s.counted) : "—"}</span>`, dTag(r.cd)],
             ["جهاز الشبكة (مدى + فيزا)", `<span class="num">${nf(r.net)}</span>`, `<span class="num">${r.s.terminal != null ? nf(r.s.terminal) : "—"}</span>`, r.td == null ? `<small class="cx-hint">لم يُسجَّل</small>` : dTag(r.td)]])}
           ${(r.c.cin || r.c.cout) ? `<p class="cx-hint" style="margin:6px 0 0">إيداعات <span class="num">${nf(r.c.cin)}</span> · مصروفات <span class="num">${nf(r.c.cout)}</span></p>` : ""}${r.s.note ? `<p class="cx-hint" style="margin:4px 0 0">ملاحظة: ${esc(r.s.note)}</p>` : ""}`}</div>`).join("") : none("لا توجد وردية في هذا اليوم"))}
+      ${card("المبيعات حسب القسم", cats.length ? mini(["القسم", "الكمية", "صافي البيع", "النسبة"], cats.map(x => [`<b>${esc(x.l)}</b>`, `<span class="num">${ni(x.q)}</span>`, `<b class="num">${nf(x.v)}</b>`, `<span class="num">${catT ? pct(x.v / catT * 100) : "—"}</span>`]), ["المجموع", `<span class="num">${ni(cats.reduce((s2, x) => s2 + x.q, 0))}</span>`, `<b class="num">${nf(catT)}</b>`, "100%"]) + none("الإضافات تشمل ما يُضاف على الصنف مثل «زيادة لحم».") : none("لا توجد مبيعات"))}
       ${card("مصادر الطلبات", src.length ? mini(["المصدر", "الطلبات", "المبلغ", "النسبة"], src.map(x => [typeTag(x.k), `<span class="num">${ni(x.n)}</span>`, `<b class="num">${nf(x.v)}</b>`, `<span class="num">${a.net ? pct(x.v / a.net * 100) : "—"}</span>`])) + (phoneN ? none(`منها طلبات اتصال: <b class="num">${ni(phoneN)}</b> طلب بقيمة <b class="num">${nf(phoneV)}</b> ر.س`) : "") : none("لا توجد طلبات"))}
       ${card("أكثر الأصناف مبيعاً", top.length ? mini(["الصنف", "الكمية", "صافي البيع"], top.map((x, i) => [`<span class="num" style="color:#A1A1AA">${i + 1}</span> <b>${esc(x.name)}</b>`, `<b class="num">${ni(x.q)}</b>`, `<span class="num">${nf(x.net)}</span>`])) : none("لا توجد مبيعات"))}
       ${card("الكاشيرون", cash.length ? mini(["الكاشير", "الطلبات", "المبيعات"], cash.map(x => [`<b>${esc(x.k)}</b>`, `<span class="num">${ni(x.n)}</span>`, `<b class="num">${nf(x.v)}</b>`])) : none("لا توجد طلبات"))}
@@ -1190,6 +1193,7 @@ PAGES.eod = async () => {
   drawCharts();
   /* التصدير: نفس الأقسام كجداول */
   expT("طرق الدفع", [["l", "الطريقة"], ["n", "العمليات"], ["v", "المبلغ"]], byM);
+  expT("المبيعات حسب القسم", [["l", "القسم"], ["q", "الكمية"], ["v", "صافي البيع"]], cats);
   expT("مصادر الطلبات", [["l", "المصدر"], ["n", "الطلبات"], ["v", "المبلغ"]], src);
   expT("الكاشيرون", [["k", "الكاشير"], ["n", "الطلبات"], ["v", "المبيعات"]], cash);
   expT("أكثر الأصناف مبيعاً", [["name", "الصنف"], ["q", "الكمية"], ["net", "صافي البيع"]], top.map(x => ({ name: x.name, q: x.q, net: r2(x.net) })));
@@ -1201,6 +1205,7 @@ PAGES.eod = async () => {
     `*طرق الدفع*`, ...byM.map(x => `${x.l}: ${nf(x.v)} (${ni(x.n)})`), ``,
     drw.some(r => !r.open) ? `*الدرج*` : null, ...drw.filter(r => !r.open).map(r => `الكاش: ${Math.abs(r.cd) < .005 ? "مطابق ✓" : (r.cd < 0 ? "عجز " : "زيادة ") + nf(Math.abs(r.cd))}${r.td == null ? "" : ` · الشبكة: ${Math.abs(r.td) < .005 ? "مطابق ✓" : (r.td < 0 ? "عجز " : "زيادة ") + nf(Math.abs(r.td))}`}`),
     openSh.length ? `الوردية ما زالت مفتوحة` : null, ``,
+    `*حسب القسم*`, ...cats.map(x => `${x.l}: ${ni(x.q)} · ${nf(x.v)} (${catT ? nf(x.v / catT * 100, 0) : 0}%)`), ``,
     `*مصادر الطلبات*`, ...src.map(x => `${x.l}: ${ni(x.n)} طلب · ${nf(x.v)}`), phoneN ? `منها اتصال: ${ni(phoneN)}` : null, ``,
     `الخصومات: ${nf(a.disc)} (${ni(a.discN)})`, `الإلغاءات: ${nf(a.vT)} (${ni(a.vN)})`, `مجمل الربح: ${nf(a.gp)} · نسبة التكلفة ${nf(a.cpct || 0, 1)}%`,
     top.length ? `` : null, top.length ? `*الأكثر مبيعاً*` : null, ...top.slice(0, 5).map((x, i) => `${i + 1}. ${x.name} — ${ni(x.q)}`),
