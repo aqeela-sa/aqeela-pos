@@ -1217,7 +1217,7 @@ async function eodPdf(btn) {
   try {
     const [H] = await Promise.all([loadJs("https://cdn.jsdelivr.net/npm/html-to-image@1.11.11/dist/html-to-image.js", "htmlToImage"), loadJs("https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js", "jspdf")]);
     /* نسخة بعرض ثابت خارج الشاشة: عمودان مثل الورقة */
-    box = document.createElement("div"); box.className = "cx eod-pdf"; box.style.cssText = "position:fixed;top:0;left:-10000px;width:780px;background:#fff;padding:0;z-index:-1";
+    box = document.createElement("div"); box.className = "eod-pdf"; box.dir = "rtl"; box.style.cssText = "position:fixed;top:0;left:-10000px;width:780px;background:#fff;padding:0;z-index:-1";
     const c = el.cloneNode(true); c.removeAttribute("id"); box.append(c); document.body.append(box);
     await (document.fonts?.ready || Promise.resolve()); await new Promise(r => setTimeout(r, 120));
     /* الأقسام بالترتيب: العنوان والتنبيهات، ثم المربعات، ثم كل بطاقة (البطاقات الصغيرة متجاورة اثنتين اثنتين) */
