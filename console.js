@@ -1114,7 +1114,8 @@ PAGES.skewer = async () => {
     catch (err) { $("#sk_s").disabled = false; A.toast("تعذّر الحفظ: " + (err.code || err.message), true); } };
   if (!c.on) { $("#skn").innerHTML = `<div class="cx-note">السيخ اليومي غير مفعّل. افتح الإعداد بالأسفل («فتح للتعديل»)، وحدّد أصناف اللحم والدجاج ثم فعّله.</div>`; $("#skh").innerHTML = ""; return; }
   const showT = s => st.flt.test || !s.test, tTag = s => s.test ? ` <span class="cx-tag test">تجريبي</span>` : "";
-  const kg = v => `<b class="num">${nf(v, 1).replace(/\.0$/, "")}</b> كجم`, hrs = ms => nf(ms / 36e5, 1).replace(/\.0$/, "");
+  const kg = v => `<b class="num">${nf(v, 1).replace(/\.0$/, "")}</b> كجم`, hrs = ms => { const m = Math.max(0, Math.round(ms / 6e4)), h = Math.floor(m / 60), r = m % 60, mt = n => n === 1 ? "دقيقة" : n === 2 ? "دقيقتين" : n <= 10 ? `<b class="num">${n}</b> دقائق` : `<b class="num">${n}</b> دقيقة`, ht = n => n === 1 ? "ساعة" : n === 2 ? "ساعتين" : n <= 10 ? `<b class="num">${n}</b> ساعات` : `<b class="num">${n}</b> ساعة`;
+    return !m ? "أقل من دقيقة" : !h ? mt(m) : r ? `${ht(h)} و${mt(r)}` : ht(h); };
   const diffTag = x => x.diff == null ? "—" : Math.abs(x.diff) < 0.05 ? `<span class="cx-tag ok">مطابق</span>`
     : `<span class="cx-tag ${x.diff < 0 ? "bad" : "warn"} num" dir="ltr">${x.diff > 0 ? "+" : "−"}${nf(Math.abs(x.diff), 1)} كجم${x.pct != null ? ` (${x.diff > 0 ? "+" : "−"}${nf(Math.abs(x.pct), 0)}%)` : ""}</span>`;
   const addsTxt = a => a.length ? a.map(x => `<span class="num">${nf(x.kg, 1).replace(/\.0$/, "")}</span> كجم <span class="num">${tm(x.at)}</span>${x.by ? ` (${esc(x.by)})` : ""}`).join("، ") : "لا يوجد";
@@ -1136,7 +1137,7 @@ PAGES.skewer = async () => {
             <span>المشكوك عند الفتح: ${kg(s.open)} <span class="num">${x.at ? tm(x.at) : ""}</span>${x.by ? ` (${esc(x.by)})` : ""}</span>
             <span>أسياخ أُضيفت: ${addsTxt(s.adds)}</span>
             <span>مجموع المشكوك: ${kg(s.loaded)}</span>
-            <span>آخر طلب ${SK_T[t]}: <b class="num">${s.last ? tm(s.last) : "—"}</b>${s.last ? ` — منذ <b class="num">${hrs(t0 - s.last)}</b> ساعة` : ""}</span>
+            <span>آخر طلب ${SK_T[t]}: <b class="num">${s.last ? tm(s.last) : "—"}</b>${s.last ? ` — منذ ${hrs(t0 - s.last)}` : ""}</span>
             <span>المسحوب حسب الوصفة حتى الآن: ${kg(s.theo)} <span class="cx-hint">(<span class="num">${ni(s.units)}</span> صنف)</span></span></div></div>`; }).join("")}</div>`;
     }
     if (!os.length) now = `<div class="cx-note">لا توجد وردية مفتوحة الآن.</div>`;
@@ -1153,7 +1154,7 @@ PAGES.skewer = async () => {
         <span>المتبقي (تالف): ${s.left == null ? "—" : kg(s.left)}${r.leftBy ? ` (${esc(r.leftBy)})` : ""}</span>
         <span>الاستهلاك الفعلي: ${s.consumed == null ? "—" : kg(s.consumed)}</span>
         <span>حسب الوصفة: ${kg(s.theo)} <span class="cx-hint">(<span class="num">${ni(s.units)}</span> صنف)</span></span>
-        <span>آخر طلب ${SK_T[t]}: <b class="num">${s.last ? tm(s.last) : "—"}</b>${closeGap(r, t) ? ` — قبل التقفيل بـ <b class="num">${hrs(closeGap(r, t))}</b> ساعة` : ""}</span></div></div>`; }).join("")}</div>`;
+        <span>آخر طلب ${SK_T[t]}: <b class="num">${s.last ? tm(s.last) : "—"}</b>${closeGap(r, t) ? ` — قبل التقفيل بـ ${hrs(closeGap(r, t))}` : ""}</span></div></div>`; }).join("")}</div>`;
   const sum = (t, k) => r2(rows.reduce((s, r) => s + (r[t][k] || 0), 0)), done = t => rows.filter(r => r[t].consumed != null);
   const foot = rows.length > 1 ? Object.fromEntries([["day", `<b>المجموع (<span class="num">${ni(rows.length)}</span>)</b>`], ...SK_KEYS.flatMap(t => {
     const D = done(t), cons = r2(D.reduce((s, r) => s + r[t].consumed, 0)), theo = r2(D.reduce((s, r) => s + r[t].theo, 0)), diff = r2(theo - cons);
@@ -1169,7 +1170,7 @@ PAGES.skewer = async () => {
       { k: t + "c", t: "الاستهلاك الفعلي", num: 1, sv: r => r[t].consumed ?? -1, f: r => r[t].consumed == null ? "—" : `<span class="num">${nf(r[t].consumed, 1)}</span>`, x: r => r[t].consumed },
       { k: t + "r", t: "حسب الوصفة", num: 1, sv: r => r[t].theo, f: r => `<span class="num">${nf(r[t].theo, 1)}</span>`, x: r => r[t].theo },
       { k: t + "d", t: "الفرق", num: 1, sv: r => r[t].diff ?? 0, f: r => diffTag(r[t]), x: r => r[t].diff },
-      { k: t + "o", t: "آخر طلب", f: r => r[t].last ? `<span class="num">${tm(r[t].last)}</span>${closeGap(r, t) ? `<br><small class="cx-hint">قبل التقفيل بـ <span class="num">${hrs(closeGap(r, t))}</span> ساعة</small>` : ""}` : "—", x: r => r[t].last ? tm(r[t].last) : "" }])],
+      { k: t + "o", t: "آخر طلب", f: r => r[t].last ? `<span class="num">${tm(r[t].last)}</span>${closeGap(r, t) ? `<br><small class="cx-hint">قبل التقفيل بـ ${hrs(closeGap(r, t))}</small>` : ""}` : "—", x: r => r[t].last ? tm(r[t].last) : "" }])],
     R, { sort: "day", pageSize: 40, title: "السيخ اليومي", foot, empty: one ? "لا توجد وردية مقفلة سُجّل فيها السيخ في هذا اليوم." : "لا توجد أيام مقفلة سُجّل فيها السيخ في هذه الفترة." });
 };
 
