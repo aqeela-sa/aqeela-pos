@@ -4,10 +4,10 @@
 import * as F from "./fb.js";
 import { firebaseConfig } from "./firebase-config.js";
 import { orderDays } from "./ordcache.js?v=1";
-import { loyCalc as loyCalcCore, LOY_EXP_DAYS } from "./loycalc.js?v=2";
+import { loyCalc as loyCalcCore, LOY_EXP_DAYS } from "./loycalc.js?v=3";
 import { SK_T, SK_KEYS, skCfg, skLoaded } from "./skewer.js?v=2";
 
-const VERSION = "2.24.0";
+const VERSION = "2.24.1";
 /* the screen language (per device): Arabic or English; the receipt and kitchen ticket stay Arabic */
 const isEn = () => !!(window.aqLang && window.aqLang() === "en");
 const langLink = id => `<button type="button" class="link" id="${id}" data-noi18n style="color:var(--mut);font-size:14px">${isEn() ? "العربية" : "English"}</button>`;
@@ -514,7 +514,9 @@ function addItem(id) {
 }
 const lineTotal = l => r2(l.qty * (l.price + l.mods.reduce((s, m) => s + m.price, 0)));
 const subtotal = () => r2(S.cart.lines.reduce((s, l) => s + lineTotal(l), 0));
-const discAmt = () => { const d = S.cart.discount, st = subtotal(); if (!d) return 0; return Math.min(st, r2(d.kind === "pct" ? st * d.value / 100 : d.value)); };
+/* a discount's amount on a subtotal: a percentage may carry a ceiling in riyals (max — the loyalty reward's «حتى ١٠٠ ر.س») */
+const discOf = (d, st) => !d ? 0 : Math.min(st, r2(d.kind === "pct" ? Math.min(st * d.value / 100, +d.max > 0 ? +d.max : Infinity) : d.value));
+const discAmt = () => discOf(S.cart.discount, subtotal());
 const total = () => r2(subtotal() - discAmt());
 function drawCart() {
   ls.set("cart", S.cart.lines.length ? { type: S.cart.type, lines: S.cart.lines, discount: S.cart.discount, phone: S.cart.phone || null, name: S.cart.name || null, ...(S.cart.edit ? { edit: S.cart.edit, driver: S.cart.driver || "" } : {}), at: Date.now() } : null);
@@ -740,7 +742,10 @@ function takePhone() {
 const LOY_DEF = { on: false, every: 8, kind: "amt", value: 15, min: 10, perDay: true, from: "", staff: [] };
 const loyCfg = () => ({ ...LOY_DEF, ...(S.config?.loyalty || {}) });
 const isLoyDisc = d => !!(d && d.by === "loyalty");
-const loyRewardTxt = (c = loyCfg()) => c.kind === "pct" ? `خصم ${c.value}%` : `خصم ${m2(c.value)} ر.س`;
+const loyMax = (c = loyCfg()) => c.kind === "pct" && +c.max > 0 ? +c.max : 0;
+const loyRewardTxt = (c = loyCfg()) => c.kind === "pct" ? `خصم ${c.value}%${loyMax(c) ? ` حتى ${m2(loyMax(c)).replace(/\.00$/, "")} ر.س` : ""}` : `خصم ${m2(c.value)} ر.س`;
+/* the discount a reward puts on the order (a percentage keeps the owner's ceiling) */
+const loyDisc = (c, phone) => ({ kind: c.kind === "pct" ? "pct" : "amt", value: +c.value, ...(loyMax(c) ? { max: loyMax(c) } : {}), reason: "مكافأة الولاء", by: "loyalty", phone, at: Date.now() });
 /* the staff's own numbers (برنامج الولاء ← أرقام الموظفين) never collect stamps or rewards */
 const loyStaff = (phone, c = loyCfg()) => !!phone && (c.staff || []).includes(phone);
 /* the card itself is computed in loycalc.js, the same code AQ ACC uses; expiry and «one reward a day» go by the business day */
@@ -856,7 +861,7 @@ function loyBind(method, opt = {}) {
       if (k.usedToday) return toast("استخدم العميل مكافأة اليوم — مكافأة واحدة فقط في اليوم", true);
       if (cur && !isLoyDisc(cur) && !confirm("على الطلب خصم آخر. استبداله بمكافأة الولاء؟")) return;
       S.cart.phone = d; S.cart.name = ($(nmSel)?.value || "").trim(); S.cart.loyDefer = null;
-      S.cart.discount = { kind: c.kind === "pct" ? "pct" : "amt", value: +c.value, reason: "مكافأة الولاء", by: "loyalty", phone: d, at: Date.now() };
+      S.cart.discount = loyDisc(c, d);
       drawCart(); redraw(); };
     const u = $("#loyuse"); if (u) u.onclick = use;
     if (k.rewards && !r.cache && !deferred && !k.usedToday) {
@@ -874,7 +879,7 @@ function loyBind(method, opt = {}) {
 const loyOpenOk = (ord, method) => !!ord && ord.status === "open" && loyCfg().on && !isAgg(method) && !isAgg(PTT || ord.type);
 function loyOpenSet(ord, disc, method, redraw) {
   const st = r2(+ord.subtotal || (ord.lines || []).reduce((t, l) => t + (+l.total || 0), 0));
-  const da = disc ? Math.min(st, r2(disc.kind === "pct" ? st * disc.value / 100 : disc.value)) : 0, to = r2(st - da), now = Date.now();
+  const da = discOf(disc, st), to = r2(st - da), now = Date.now();
   const u = { subtotal: st, discount: disc ? { ...disc, amount: da } : null, total: to,
     edits: [...(ord.edits || []), { at: now, by: S.cashier.name, from: ord.total, to, loy: disc ? "use" : "cancel" }] };
   Object.assign(ord, u); keepLocal(ord);
@@ -906,7 +911,7 @@ function loyOpenBind(method, ord, redraw, back) {
       if (k.usedToday) return toast("استخدم العميل مكافأة اليوم — مكافأة واحدة فقط في اليوم", true);
       if (cur && !confirm("على الطلب خصم آخر. استبداله بمكافأة الولاء؟")) return;
       const u = $("#loyuse"); if (u) u.disabled = true; delete ord.loyDefer;
-      loyOpenSet(ord, { kind: c.kind === "pct" ? "pct" : "amt", value: +c.value, reason: "مكافأة الولاء", by: "loyalty", phone: d, at: Date.now() }, method, rd);
+      loyOpenSet(ord, loyDisc(c, d), method, rd);
     };
     const u = $("#loyuse"); if (u) u.onclick = use;
     if (k.rewards && !r.cache && !deferred && !k.usedToday) {
@@ -1270,7 +1275,7 @@ function payOpen(o) {
 function editOpen(o) {
   if (!o) return;
   if (S.cart.lines.length && S.cart.edit?.id !== o.id) return toast("في السلة طلب آخر: علّقه أو فرّغه أولاً، ثم أضف على هذا الطلب", true);
-  S.cart = { type: o.type, discount: o.discount ? { kind: o.discount.kind, value: o.discount.value, reason: o.discount.reason || "", ...(o.discount.by ? { by: o.discount.by } : {}) } : null, sel: null,
+  S.cart = { type: o.type, discount: o.discount ? { kind: o.discount.kind, value: o.discount.value, reason: o.discount.reason || "", ...(o.discount.by ? { by: o.discount.by } : {}), ...(o.discount.max > 0 ? { max: o.discount.max } : {}) } : null, sel: null,
     phone: o.phone || "", name: o.name || "", driver: o.driver || "", edit: { id: o.id, no: o.no ?? null },
     lines: o.lines.map(l => ({ key: rid(5), id: l.id, ref: l.ref ?? null, name: l.name, price: l.price, qty: l.qty, mods: (l.mods || []).map(m => ({ id: m.id, ref: m.ref ?? null, name: m.name, price: m.price })), notes: [...(l.notes || [])], note: l.note || "", was: l.qty, wasMods: (l.mods || []).length })) };
   closeModal(); toggleCart(true); drawTop(); drawCart(); drawMenu();

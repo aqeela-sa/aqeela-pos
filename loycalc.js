@@ -33,5 +33,6 @@ export function loyCalc(orders, c, test = false, today = localDay()) {
   drop(today);
   return { earned, used, bal: R.length * every + stamps, rewards: R.length, stamps, every, last, R, next: R.length ? R[0].exp : "", expired, usedToday };
 }
-/* what one reward is worth in riyals: the fixed amount, or for a percentage the share of the customer's average order */
-export const loyRewardValue = (c, avg) => c.kind === "pct" ? Math.round((+avg || 0) * (+c.value || 0)) / 100 : +c.value || 0;
+/* what one reward is worth in riyals: the fixed amount, or for a percentage the share of the customer's average order, kept
+   under the owner's ceiling (max, in riyals) */
+export const loyRewardValue = (c, avg) => c.kind === "pct" ? Math.min(Math.round((+avg || 0) * (+c.value || 0)) / 100, +c.max > 0 ? +c.max : Infinity) : +c.value || 0;

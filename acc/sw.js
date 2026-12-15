@@ -1,9 +1,9 @@
 /* يحفظ ملفات AQ ACC في الجهاز: يفتح البرنامج فوراً ويعمل عند انقطاع الإنترنت.
    - الصفحة نفسها: الشبكة أولاً (لتصل التحديثات فوراً) والمحفوظ عند انقطاعها أو بطئها.
    - الملفات ذات رقم الإصدار (?v=): المحفوظ أولاً، فهي لا تتغير أبداً تحت الرقم نفسه. */
-const CACHE = "aq-acc-v5";
+const CACHE = "aq-acc-v6";
 const PAGE = "index.html";
-const SHELL = [PAGE, "manifest.webmanifest", "../vendor/firebase.js", "../firebase-config.js", "../ordcache.js?v=1", "../loycalc.js?v=2", "../icons/icon-192.png?v=2", "../icons/apple-touch-icon.png?v=2", "../icons/logo.png"];
+const SHELL = [PAGE, "manifest.webmanifest", "../vendor/firebase.js", "../firebase-config.js", "../ordcache.js?v=1", "../loycalc.js?v=3", "../icons/icon-192.png?v=2", "../icons/apple-touch-icon.png?v=2", "../icons/logo.png"];
 const SLOW = 3500, SLOW_PAGE = 2500;   /* past this the saved copy is served while the network copy is saved for next time */
 
 self.addEventListener("install", e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(warm).catch(() => {}).then(() => self.skipWaiting())); });

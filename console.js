@@ -4,7 +4,7 @@
    تُحمَّل عند فتح اللوحة فقط، وتعتمد على دوال الكاشير عبر الكائن A. */
 
 import { SK_T, SK_KEYS, skCfg, skDay } from "./skewer.js?v=2";
-import { LOY_EXP_DAYS, LOY_EXP_FROM } from "./loycalc.js?v=2";
+import { LOY_EXP_DAYS, LOY_EXP_FROM } from "./loycalc.js?v=3";
 const lyExp = c => c.expDays == null || c.expDays === "" ? LOY_EXP_DAYS : +c.expDays || 0;
 let A, root, ro, st;
 const $ = s => root.querySelector(s), $$ = s => [...root.querySelectorAll(s)];
@@ -1180,6 +1180,7 @@ PAGES.loyalty = async () => {
       <label>عدد الطلبات للحصول على مكافأة<input class="cx-in" id="ly_ev" type="number" min="2" max="30" step="1" value="${c.every}"></label>
       <label>نوع المكافأة<select class="cx-in" id="ly_k"><option value="amt" ${c.kind !== "pct" ? "selected" : ""}>خصم مبلغ ثابت (ر.س)</option><option value="pct" ${c.kind === "pct" ? "selected" : ""}>خصم نسبة من الطلب (%)</option></select></label>
       <label><span id="ly_vl">قيمة المكافأة</span><input class="cx-in" id="ly_v" type="number" min="1" step="0.5" value="${c.value}"></label>
+      <label id="ly_mxw">الحد الأقصى للخصم (ر.س)<input class="cx-in" id="ly_mx" type="number" min="0" step="1" value="${+c.max > 0 ? +c.max : ""}" placeholder="بلا حد"><small>للخصم بالنسبة فقط: مثلاً ٥٠٪ حتى ١٠٠ ر.س — طلب بـ ٣٠٠ ر.س خصمه ١٠٠. اتركه فارغاً بلا حد.</small></label>
       <label>أقل مبلغ للطلب ليُحسب ختماً (ر.س)<input class="cx-in" id="ly_m" type="number" min="0" step="1" value="${c.min}"></label>
       <label class="cx-ck"><input type="checkbox" id="ly_d" ${c.perDay ? "checked" : ""}> ختم واحد فقط في اليوم لكل عميل (يمنع تقسيم الطلب لجمع الأختام)</label>
       <label>صلاحية المكافأة (يوم)<input class="cx-in" id="ly_x" type="number" min="0" max="365" step="1" value="${lyExp(c)}"><small>تُحسب من يوم اكتمال البطاقة، وتُصرف الأقدم أولاً، والمنتهية تسقط تلقائياً. صفر = بلا انتهاء. المكافآت التي كانت قبل بدء هذا الشرط (<span class="num">${esc(c.expFrom || LOY_EXP_FROM)}</span>) تُحسب من ذلك اليوم.</small></label>
@@ -1199,12 +1200,14 @@ PAGES.loyalty = async () => {
     <div id="lys">${loadingTable()}</div>`, { sub: "بطاقة أختام رقمية برقم جوال العميل: كل عدد من الطلبات يعطيه مكافأة" });
   const pv = () => { const k = $("#ly_k").value, v = +$("#ly_v").value || 0, ev = +$("#ly_ev").value || 0, m = +$("#ly_m").value || 0;
     $("#ly_vl").textContent = k === "pct" ? "نسبة الخصم (%)" : "مبلغ الخصم (ر.س)";
-    const xd = Math.round(+$("#ly_x").value || 0);
-    $("#ly_pv").innerHTML = `كل <b class="num">${ev}</b> طلبات${m ? ` (كل طلب <span class="num">${nf(m)}</span> ر.س أو أكثر${$("#ly_d").checked ? "، ختم واحد في اليوم" : ""})` : ""} = <b>${k === "pct" ? `خصم <span class="num">${v}</span>%` : `خصم <span class="num">${nf(v)}</span> ر.س`}</b> على الطلب التالي${xd ? `، صالحة <span class="num">${xd}</span> يوماً` : ""}. مكافأة واحدة في اليوم.`; };
-  ["ly_k", "ly_v", "ly_ev", "ly_m", "ly_d", "ly_x"].forEach(id => { $("#" + id).oninput = pv; $("#" + id).onchange = pv; }); pv();
+    const xd = Math.round(+$("#ly_x").value || 0), mx = Math.round(+$("#ly_mx").value || 0);
+    $("#ly_mxw").style.display = k === "pct" ? "" : "none";
+    $("#ly_pv").innerHTML = `كل <b class="num">${ev}</b> طلبات${m ? ` (كل طلب <span class="num">${nf(m)}</span> ر.س أو أكثر${$("#ly_d").checked ? "، ختم واحد في اليوم" : ""})` : ""} = <b>${k === "pct" ? `خصم <span class="num">${v}</span>%${mx > 0 ? ` حتى <span class="num">${nf(mx)}</span> ر.س` : ""}` : `خصم <span class="num">${nf(v)}</span> ر.س`}</b> على الطلب التالي${xd ? `، صالحة <span class="num">${xd}</span> يوماً` : ""}. مكافأة واحدة في اليوم.`; };
+  ["ly_k", "ly_v", "ly_ev", "ly_m", "ly_d", "ly_x", "ly_mx"].forEach(id => { $("#" + id).oninput = pv; $("#" + id).onchange = pv; }); pv();
   $("#lyf").onsubmit = async e => { e.preventDefault();
     const v = { on: $("#ly_on").checked, every: Math.round(+$("#ly_ev").value), kind: $("#ly_k").value === "pct" ? "pct" : "amt", value: +$("#ly_v").value, min: Math.max(0, +$("#ly_m").value || 0), perDay: $("#ly_d").checked, from: $("#ly_f").value || "",
-      expDays: Math.max(0, Math.min(365, Math.round(+$("#ly_x").value || 0))), expFrom: c.expFrom || LOY_EXP_FROM };
+      expDays: Math.max(0, Math.min(365, Math.round(+$("#ly_x").value || 0))), expFrom: c.expFrom || LOY_EXP_FROM,
+      max: $("#ly_k").value === "pct" ? Math.max(0, Math.round(+$("#ly_mx").value || 0)) : 0 };
     const stIn = $("#ly_st").value.split(/[\s,،]+/).map(x => x.trim()).filter(Boolean), stBad = stIn.filter(x => !/^05\d{8}$/.test(normPh(x)));
     if (stBad.length) return A.toast("رقم غير صحيح في أرقام الموظفين: " + stBad[0], true);
     v.staff = [...new Set(stIn.map(normPh))];

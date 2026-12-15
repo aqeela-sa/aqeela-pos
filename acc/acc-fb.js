@@ -3,7 +3,7 @@
 import * as F from "../vendor/firebase.js";
 import { firebaseConfig } from "../firebase-config.js";
 import { orderDays, addDay } from "../ordcache.js?v=1";
-import { loyCalc, loyRewardValue } from "../loycalc.js?v=2";
+import { loyCalc, loyRewardValue } from "../loycalc.js?v=3";
 
 const ADMIN_EMAIL = "abuabraj@gmail.com";
 const STAFF_EMAILS = ["aqeelah.shawqi@gmail.com"];
