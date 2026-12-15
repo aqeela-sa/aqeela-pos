@@ -409,3 +409,4 @@ a.cx-ni{text-decoration:none;box-sizing:border-box}
 .eod-g .cx-t td:first-child{white-space:normal}.eod-g h4{font-size:14px}
 .eod-sh+.eod-sh{margin-top:14px;padding-top:12px;border-top:1px dashed var(--line)}.eod-sh>b{display:block;margin-bottom:6px;font-size:14px}
 .cx-print .cx-card{border:1px solid #ddd}
+@media (max-width:560px){.eod-g{grid-template-columns:1fr!important}.eod-g .cx-card{padding:14px 12px}.eod-g .cx-t{font-size:13px}.eod-g .cx-t th,.eod-g .cx-t td,.eod-g .cx-t tfoot td{padding:8px 4px}.eod-g .cx-tag{padding:2px 6px}}

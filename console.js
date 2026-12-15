@@ -1140,7 +1140,7 @@ PAGES.eod = async () => {
   const skc = skCfg(A.S.config?.skewer), byS = new Map(); L.forEach(o => { if (o.shiftId) (byS.get(o.shiftId) || byS.set(o.shiftId, []).get(o.shiftId)).push(o); });
   const sk = skc.on ? SH.filter(s => s.sk).map(s => ({ s, x: skDay(s, byS.get(s.id) || [], skc) })) : [];
   const kg = v => v == null ? "—" : `<span class="num">${nf(v, 1).replace(/\.0$/, "")}</span>`;
-  const skTag = x => x.diff == null ? "—" : Math.abs(x.diff) < .05 ? `<span class="cx-tag ok">مطابق</span>` : `<span class="cx-tag ${x.diff < 0 ? "bad" : "warn"} num" dir="ltr">${x.diff > 0 ? "+" : "−"}${nf(Math.abs(x.diff), 1)} كجم</span>`;
+  const skTag = x => x.diff == null ? "—" : Math.abs(x.diff) < .05 ? `<span class="cx-tag ok">مطابق</span>` : `<span class="cx-tag ${x.diff < 0 ? "bad" : "warn"} num" dir="ltr">${x.diff > 0 ? "+" : "−"}${nf(Math.abs(x.diff), 1)}</span>`;
   /* الإلغاءات والخصومات */
   const why = (L2, f) => { const m = {}; L2.forEach(o => { const r = f(o) || "—"; m[r] = (m[r] || 0) + 1; }); return Object.entries(m).sort((x, y) => y[1] - x[1]); };
   const pl = `${dayN(pd)} ${dLab(pd)}`;
@@ -1175,8 +1175,8 @@ PAGES.eod = async () => {
         ${vd.length ? mini(["الطلب", "الوقت", "المبلغ", "السبب"], vd.sort((x, y) => x.ts - y.ts).map(o => [`<b class="num">${o.no ?? ""}</b>`, `<span class="tm">${tm(o.void?.at || o.ts)}</span>`, `<span class="num">${nf(o.total)}</span>`, `<span style="white-space:normal">${esc(o.void?.reason || "—")}${o.void?.cashierName ? ` <small class="cx-hint">(${esc(o.void.cashierName)})</small>` : ""}</span>`])) : none("لا توجد إلغاءات ✓")}
         <h4 style="margin:14px 0 6px">الخصومات: <span class="num">${ni(dsc.length)}</span> طلب · <span class="num">${nf(a.disc)}</span> ر.س</h4>
         ${dsc.length ? mini(["السبب", "المرات", "المبلغ"], why(dsc, o => o.discount.reason).map(([r, n]) => [esc(r), `<span class="num">${n}</span>`, `<span class="num">${nf(dsc.filter(o => (o.discount.reason || "—") === r).reduce((s, o) => s + o.discount.amount, 0))}</span>`])) : none("لا توجد خصومات")}`)}
-      ${skc.on ? card("السيخ اليومي", sk.length ? mini(["", "المشكوك", "المتبقي", "الاستهلاك", "حسب الوصفة", "الفرق"], sk.flatMap(({ x }) => SK_KEYS.map(k => { const s = x[k];
-          return [`<b>${SK_T[k]}</b>`, kg(s.loaded), kg(s.left), kg(s.consumed), kg(s.theo), skTag(s)]; }))) + none("بالكيلو. الفرق السالب (أحمر) = عجز.") + (sk.some(({ x }) => SK_KEYS.some(k => x[k].left == null)) ? none("المتبقي يُسجَّل عند تقفيل الوردية.") : "") : none("لم يُسجَّل السيخ في هذا اليوم"), "s2") : ""}
+      ${skc.on ? card("السيخ اليومي", sk.length ? mini(["", "المشكوك", "المتبقي", "الفعلي", "الوصفة", "الفرق"], sk.flatMap(({ x }) => SK_KEYS.map(k => { const s = x[k];
+          return [`<b>${SK_T[k]}</b>`, kg(s.loaded), kg(s.left), kg(s.consumed), kg(s.theo), skTag(s)]; }))) + none("بالكيلوجرام. الفعلي = المشكوك − المتبقي. الوصفة = الأصناف المباعة × جراماتها. الفرق السالب (أحمر) = عجز.") + (sk.some(({ x }) => SK_KEYS.some(k => x[k].left == null)) ? none("المتبقي يُسجَّل عند تقفيل الوردية.") : "") : none("لم يُسجَّل السيخ في هذا اليوم"), "s2") : ""}
       ${card("المبيعات بالساعة", hrs.length ? `${none(`ساعة الذروة: <b>${hrLab(peak)} – ${hrLab((peak + 1) % 24)}</b> · <b class="num">${ni(hm[peak].n)}</b> طلب · <b class="num">${nf(hm[peak].v)}</b> ر.س`)}${chart({ kind: "bar", labels: hrs.map(hrLab), tips: hrs.map(h => `${hrLab(h)} – ${hrLab((h + 1) % 24)}`), sub: hrs.map(h => `${hm[h].n} طلب`), series: [{ color: "#C1121F", values: hrs.map(h => r2(hm[h].v)) }] }, 200)}` : none("لا توجد مبيعات"), "s2")}
       ${card(`مقارنة بـ${pl}`, mini(["", "اليوم", pl, "التغيير"], [
         ["صافي المبيعات", `<b class="num">${nf(a.net)}</b>`, `<span class="num">${nf(p.net)}</span>`, chg(a.net, p.net)],
