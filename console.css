@@ -401,3 +401,9 @@ a.cx-ni{text-decoration:none;box-sizing:border-box}
 .cx-skbar i{display:block;height:100%;background:#16A34A;border-radius:6px}
 .cx-skc.warn .cx-skbar i{background:#D97706}.cx-skc.bad .cx-skbar i{background:#DC2626}
 .cx-skn{display:grid;grid-template-columns:1fr 1fr;gap:4px 12px;font-size:13.5px;color:#52525B}.cx-skn b{color:#18181B}
+
+/* تقرير نهاية اليوم */
+.eod-h{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 14px;margin:0 0 14px}.eod-h b{font-size:18px}.eod-h span{color:var(--mut);font-size:14px}
+.eod-g{align-items:start}.eod-g h4{font-size:14px}
+.eod-sh+.eod-sh{margin-top:14px;padding-top:12px;border-top:1px dashed var(--line)}.eod-sh>b{display:block;margin-bottom:6px;font-size:14px}
+.cx-print .cx-card{border:1px solid #ddd}
