@@ -956,9 +956,11 @@ PAGES.report = async () => {
   try { all = await load(st.a, st.b); bindFlt(PAGES.report, all.map(o => o.cashierName)); } catch (e) { $("#rb").innerHTML = errBox(e); return; }
   if (st.page !== "report") return;
   const L = applyF(all), by = st.rby, g = st.rgrp, line = RBY_LINE.includes(by), R = rRows(rFacts(L, by), g), a = agg(L);
-  const timeG = ["day", "week", "month", "quarter", "year", "hour", "dow", "dom"].includes(g);
+  const timeG = ["day", "week", "month", "quarter", "year", "hour", "dow", "dom"].includes(g), cut = A.S.config?.cutoff ?? 4;
+  /* hours in the business day's order (the hours after midnight come last), so a row's place follows the shift */
+  R.forEach(r => r.gs = g === "hour" ? (r.gk - cut + 24) % 24 : r.gk);
   R.sort((x, y) => g === "none" ? y.net - x.net : (x.label === y.label ? (timeG ? (x.gk < y.gk ? -1 : 1) : y.net - x.net) : 0));
-  if (g !== "none") { const tot = new Map(); R.forEach(r => tot.set(r.key, (tot.get(r.key) || 0) + r.net)); R.sort((x, y) => x.key === y.key ? (timeG ? (x.gk < y.gk ? -1 : x.gk > y.gk ? 1 : 0) : y.net - x.net) : tot.get(y.key) - tot.get(x.key)); }
+  if (g !== "none") { const tot = new Map(); R.forEach(r => tot.set(r.key, (tot.get(r.key) || 0) + r.net)); R.sort((x, y) => x.key === y.key ? (timeG ? (x.gs < y.gs ? -1 : x.gs > y.gs ? 1 : 0) : y.net - x.net) : tot.get(y.key) - tot.get(x.key)); }
   const sum = k => R.reduce((s, r) => s + (r[k] || 0), 0), T = { gross: sum("gross"), disc: sum("disc"), net: sum("net"), cost: sum("cost"), qty: sum("qty"), vT: sum("vT"), vQ: sum("vQ") };
   /* the chart: the primary rows (all groups added up), top 15 by the chosen measure */
   const top = (() => { const M = new Map(); R.forEach(r => { const x = M.get(r.key) || M.set(r.key, { label: r.label, net: 0, gross: 0, qty: 0, cost: 0, gp: 0, disc: 0, ids: new Set() }).get(r.key);
@@ -973,12 +975,12 @@ PAGES.report = async () => {
     ${st.chart && top.length ? `<div class="cx-card" style="margin-bottom:20px"><div class="cx-ch"><h3>${RMET[st.rmet]} حسب ${RBY[by]}${top.length === 15 ? " — أعلى 15" : ""}</h3>${sel("rmet", st.rmet, RMET, "المقياس")}</div>
       ${chart({ kind: "bar", labels: top.map(x => x.label.length > 12 ? x.label.slice(0, 11) + "…" : x.label), tips: top.map(x => x.label), series: [{ name: RMET[st.rmet], color: "#C1121F", values: top.map(x => x[st.rmet]) }], sub: top.map(x => `${ni(x.n)} طلب`) }, 280)}</div>` : ""}
     <div class="cx-tcard"><div id="rtb"></div></div>
-    <p class="cx-hint" style="margin:12px 2px 0;line-height:1.8">إجمالي المبيعات = الأسعار قبل الخصم. صافي المبيعات = بعد الخصم. ${line ? "خصم الطلب وتكلفة تغليفه يُوزَّعان على أصنافه بنسبة أسعارها. الطلبات = عدد الطلبات التي فيها هذا الصنف." : by === "method" ? "الطلب المقسّم (كاش + شبكة) يُحسب في كل طريقة بنصيبها من المبلغ." : ""} الإلغاء = الطلبات الملغاة (لا تدخل في المبيعات).${A.S.config?.vat?.on ? "" : " الضريبة غير مفعّلة، فلا يظهر عمودها."}</p>`;
+    <p class="cx-hint" style="margin:12px 2px 0;line-height:1.8">إجمالي المبيعات = الأسعار قبل الخصم. صافي المبيعات = بعد الخصم. ${line ? "خصم الطلب وتكلفة تغليفه يُوزَّعان على أصنافه بنسبة أسعارها. الطلبات = عدد الطلبات التي فيها هذا الصنف، والكمية تشمل الإضافات المختارة على الأصناف." : by === "method" ? "الطلب المقسّم (كاش + شبكة) يُحسب في كل طريقة بنصيبها من المبلغ." : ""} الإلغاء = الطلبات الملغاة (لا تدخل في المبيعات).${A.S.config?.vat?.on ? "" : " الضريبة غير مفعّلة، فلا يظهر عمودها."}</p>`;
   if ($("#rmet")) $("#rmet").onchange = e => { st.rmet = e.target.value; save(); PAGES.report(); };
   const m = k => r => `<span class="num">${nf(r[k])}</span>`;
   table("#rtb", "rpt" + by + g, [
     { k: "label", t: RBY[by], sv: r => r.label, f: r => `<b>${esc(r.label)}</b>`, x: r => r.label },
-    ...(g !== "none" ? [{ k: "gl", t: RGRP[g], sv: r => typeof r.gk === "number" ? r.gk : String(r.gk), f: r => esc(r.gl), x: r => r.gl }] : []),
+    ...(g !== "none" ? [{ k: "gl", t: RGRP[g], sv: r => typeof r.gs === "number" ? r.gs : String(r.gs), f: r => esc(r.gl), x: r => r.gl }] : []),
     { k: "n", t: "الطلبات", num: 1, f: r => `<span class="num">${ni(r.n)}</span>` },
     { k: "qty", t: "الكمية", num: 1, f: r => `<span class="num">${ni(r.qty)}</span>` },
     { k: "gross", t: "إجمالي المبيعات", num: 1, f: m("gross") }, { k: "gpct", t: "(إجمالي المبيعات %)", num: 1, f: r => `<span class="num">${pct(r.gpct)}</span>` },
