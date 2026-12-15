@@ -1078,8 +1078,12 @@ PAGES.customers = async () => {
 PAGES.skewer = async () => {
   const c = skCfg(A.S.config?.skewer), items = (A.S.menu || []).filter(m => m.active !== false).sort((a, b) => (a.sort ?? 0) - (b.sort ?? 0));
   const optT = (id) => { const t = c.items[id]?.t || ""; return `<option value="" ${!t ? "selected" : ""}>—</option>${SK_KEYS.map(k => `<option value="${k}" ${t === k ? "selected" : ""}>${SK_T[k]}</option>`).join("")}`; };
+  /* the days shown: the date filter shared by the console (today, yesterday, this week, …, or any day or range); first visit: the last 7 days */
+  if (st.a === st.b && st.a === A.bizDay() && !PAGES.skewer.init) { st.a = A.addDays(st.b, -6); PAGES.skewer.init = 1; }
+  const [rb, rbind] = rangeBtn(PAGES.skewer);
   page(`<div id="skn">${loadingTable()}</div>
-    <div id="skhh" style="margin-top:16px"></div><div id="skh"></div>
+    <div class="cx-ctl" style="margin-top:18px">${rb}<span class="cx-sp"></span><button class="cx-sw ${st.flt.test ? "on" : ""}" id="skx" type="button"><i></i>إظهار التجريبي</button></div>
+    <div id="skhh"></div><div id="skh">${loadingTable()}</div>
     <form class="cx-card cx-af" id="skf" autocomplete="off" style="margin-top:16px"><h3>الإعداد</h3>
       <label class="cx-ck"><input type="checkbox" id="sk_on" ${c.on ? "checked" : ""}> تفعيل السيخ اليومي في الكاشير (تسجيل الشك عند فتح الوردية، وزر «إضافة سيخ»، والمتبقي عند التقفيل)</label>
       <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px">
@@ -1090,7 +1094,8 @@ PAGES.skewer = async () => {
       <div class="cx-tcard" style="max-height:420px;overflow:auto"><table class="cx-t"><thead><tr><th>الصنف</th><th>النوع</th><th>جرام نيّئ</th></tr></thead><tbody>
         ${items.map(m => `<tr><td>${esc(m.name)}</td><td><select class="cx-in" data-skt="${esc(m.id)}" style="min-width:90px">${optT(m.id)}</select></td>
           <td><input class="cx-in" data-skg="${esc(m.id)}" type="number" min="0" max="2000" step="5" dir="ltr" style="width:110px" value="${c.items[m.id]?.g ?? ""}" placeholder="افتراضي"></td></tr>`).join("")}</tbody></table></div>
-      <div class="cx-aact"><button class="cx-btn pri" type="submit" id="sk_s">حفظ</button></div></form>`, { sub: "ما يُشك من اللحم والدجاج كل يوم، وآخر طلب، والاستهلاك الفعلي مقابل الوصفة — من الكاشير مباشرة" });
+      <div class="cx-aact"><button class="cx-btn pri" type="submit" id="sk_s">حفظ</button></div></form>`, { sub: "ما يُشك من اللحم والدجاج كل يوم، وآخر طلب، والاستهلاك الفعلي مقابل الوصفة — من الكاشير مباشرة", acts: expBtn() });
+  rbind(); bindExp(); $("#skx").onclick = () => { st.flt.test = !st.flt.test; save(); PAGES.skewer(); };
   $("#skf").onsubmit = async e => { e.preventDefault();
     const it = {}; $$("[data-skt]").forEach(s => { if (!s.value) return; const id = s.dataset.skt, g = +root.querySelector(`[data-skg="${CSS.escape(id)}"]`).value;
       it[id] = { t: s.value, ...(g > 0 ? { g } : {}) }; });
@@ -1099,25 +1104,26 @@ PAGES.skewer = async () => {
     $("#sk_s").disabled = true;
     try { await A.F.updateDoc(A.D("config", "main"), { skewer: v, updatedAt: Date.now() }); A.S.config = { ...A.S.config, skewer: v }; A.toast("تم الحفظ ✓"); PAGES.skewer(); }
     catch (err) { $("#sk_s").disabled = false; A.toast("تعذّر الحفظ: " + (err.code || err.message), true); } };
-  if (!c.on) { $("#skn").innerHTML = `<div class="cx-note">السيخ اليومي غير مفعّل. حدّد أصناف اللحم والدجاج في الإعداد بالأسفل ثم فعّله.</div>`; return; }
+  if (!c.on) { $("#skn").innerHTML = `<div class="cx-note">السيخ اليومي غير مفعّل. حدّد أصناف اللحم والدجاج في الإعداد بالأسفل ثم فعّله.</div>`; $("#skh").innerHTML = ""; return; }
+  const showT = s => st.flt.test || !s.test, tTag = s => s.test ? ` <span class="cx-tag test">تجريبي</span>` : "";
   const kg = v => `<b class="num">${nf(v, 1).replace(/\.0$/, "")}</b> كجم`, hrs = ms => nf(ms / 36e5, 1).replace(/\.0$/, "");
   const diffTag = x => x.diff == null ? "—" : Math.abs(x.diff) < 0.05 ? `<span class="cx-tag ok">مطابق</span>`
     : `<span class="cx-tag ${x.diff < 0 ? "bad" : "warn"} num" dir="ltr">${x.diff > 0 ? "+" : "−"}${nf(Math.abs(x.diff), 1)} كجم${x.pct != null ? ` (${x.diff > 0 ? "+" : "−"}${nf(Math.abs(x.pct), 0)}%)` : ""}</span>`;
   const addsTxt = a => a.length ? a.map(x => `<span class="num">${nf(x.kg, 1).replace(/\.0$/, "")}</span> كجم <span class="num">${tm(x.at)}</span>${x.by ? ` (${esc(x.by)})` : ""}`).join("، ") : "لا يوجد";
-  /* the days: the closed shifts of the last 35 days and today */
-  let rows; try { const R = await A.days.range(A.addDays(A.bizDay(), -35), A.bizDay()), by = new Map();
+  /* the days: the closed shifts of the chosen dates */
+  let rows; try { const R = await A.days.range(st.a, st.b), by = new Map();
     R.orders.forEach(o => { if (o.shiftId) (by.get(o.shiftId) || by.set(o.shiftId, []).get(o.shiftId)).push(o); });
-    rows = R.shifts.filter(s => s.status === "closed" && !s.test && s.sk).sort((a, b) => (a.openedAt || 0) - (b.openedAt || 0)).map(s => skDay(s, by.get(s.id) || [], c)); }
-  catch (e) { $("#skn").innerHTML = errBox(e); return; }
+    rows = R.shifts.filter(s => s.status === "closed" && showT(s) && s.sk).sort((a, b) => (a.openedAt || 0) - (b.openedAt || 0)).map(s => ({ ...skDay(s, by.get(s.id) || [], c), test: !!s.test })); }
+  catch (e) { $("#skh").innerHTML = errBox(e); return; }
   if (st.page !== "skewer") return;
   /* now: the open shifts (their orders, a few reads) */
   let now = "";
-  try { const os = (await A.F.getDocs(A.F.query(A.C("shifts"), A.F.where("status", "==", "open")))).docs.map(d => ({ id: d.id, ...d.data() })).filter(s => !s.test);
+  try { const os = (await A.F.getDocs(A.F.query(A.C("shifts"), A.F.where("status", "==", "open")))).docs.map(d => ({ id: d.id, ...d.data() })).filter(showT);
     for (const sh of os) {
       if (!sh.sk) { now += `<div class="cx-note" style="margin-bottom:10px">الوردية المفتوحة منذ <span class="num">${tm(sh.openedAt)}</span> لم يُسجَّل فيها السيخ بعد.</div>`; continue; }
       const O = (await A.F.getDocs(A.F.query(A.C("orders"), A.F.where("shiftId", "==", sh.id)))).docs.map(d => d.data()), x = skDay(sh, O, c), t0 = Date.now();
-      now += `<div class="cx-skg">${SK_KEYS.map(t => { const s = x[t];
-        return `<div class="cx-card cx-skc"><div class="cx-skh"><b>${SK_T[t]}</b><span class="cx-tag">${s.last ? `آخر طلب ${tm(s.last)}` : "لا طلبات بعد"}</span></div>
+      now += `<div class="cx-skg" style="margin-bottom:10px">${SK_KEYS.map(t => { const s = x[t];
+        return `<div class="cx-card cx-skc"><div class="cx-skh"><b>${SK_T[t]}${tTag(sh)}</b><span class="cx-tag">${s.last ? `آخر طلب ${tm(s.last)}` : "لا طلبات بعد"}</span></div>
           <div class="cx-skn" style="grid-template-columns:1fr">
             <span>المشكوك عند الفتح: ${kg(s.open)} <span class="num">${x.at ? tm(x.at) : ""}</span>${x.by ? ` (${esc(x.by)})` : ""}</span>
             <span>أسياخ أُضيفت: ${addsTxt(s.adds)}</span>
@@ -1128,18 +1134,35 @@ PAGES.skewer = async () => {
     if (!os.length) now = `<div class="cx-note">لا توجد وردية مفتوحة الآن.</div>`;
   } catch (e) { now = errBox(e); }
   $("#skn").innerHTML = `<h3 style="margin:0 0 10px">الوردية المفتوحة الآن</h3>${now}`;
-  const R = [...rows].reverse();
+  const R = [...rows].reverse(), one = st.a === st.b, closeGap = (r, t) => r.closedAt && r[t].last && r.closedAt > r[t].last ? r.closedAt - r[t].last : 0;
+  /* one day chosen: each of its shifts as cards, everything in words */
+  const dayCards = r => `<div class="cx-skg" style="margin-bottom:12px">${SK_KEYS.map(t => { const s = r[t];
+    return `<div class="cx-card cx-skc"><div class="cx-skh"><b>${SK_T[t]}${r.test ? ` <span class="cx-tag test">تجريبي</span>` : ""}</b>${diffTag(s)}</div>
+      <div class="cx-skn" style="grid-template-columns:1fr">
+        <span>المشكوك عند الفتح: ${kg(s.open)} <span class="num">${r.at ? tm(r.at) : ""}</span>${r.by ? ` (${esc(r.by)})` : ""}</span>
+        <span>أسياخ أُضيفت: ${addsTxt(s.adds)}</span>
+        <span>مجموع المشكوك: ${kg(s.loaded)}</span>
+        <span>المتبقي (تالف): ${s.left == null ? "—" : kg(s.left)}${r.leftBy ? ` (${esc(r.leftBy)})` : ""}</span>
+        <span>الاستهلاك الفعلي: ${s.consumed == null ? "—" : kg(s.consumed)}</span>
+        <span>حسب الوصفة: ${kg(s.theo)} <span class="cx-hint">(<span class="num">${ni(s.units)}</span> صنف)</span></span>
+        <span>آخر طلب ${SK_T[t]}: <b class="num">${s.last ? tm(s.last) : "—"}</b>${closeGap(r, t) ? ` — قبل التقفيل بـ <b class="num">${hrs(closeGap(r, t))}</b> ساعة` : ""}</span></div></div>`; }).join("")}</div>`;
+  const sum = (t, k) => r2(rows.reduce((s, r) => s + (r[t][k] || 0), 0)), done = t => rows.filter(r => r[t].consumed != null);
+  const foot = rows.length > 1 ? Object.fromEntries([["day", `<b>المجموع (<span class="num">${ni(rows.length)}</span>)</b>`], ...SK_KEYS.flatMap(t => {
+    const D = done(t), cons = r2(D.reduce((s, r) => s + r[t].consumed, 0)), theo = r2(D.reduce((s, r) => s + r[t].theo, 0)), diff = r2(theo - cons);
+    return [[t + "l", `<b class="num">${nf(sum(t, "loaded"), 1)}</b>`], [t + "w", `<b class="num">${nf(sum(t, "left"), 1)}</b>`], [t + "c", `<b class="num">${nf(cons, 1)}</b>`],
+      [t + "r", `<b class="num">${nf(theo, 1)}</b>`], [t + "d", D.length ? diffTag({ diff, pct: cons ? r2(diff / cons * 100) : null }) : "—"]]; })]) : null;
+  EXP = [];
+  $("#skhh").innerHTML = `<h3 style="margin:0 0 6px">${one ? `يوم ${dLab(st.a)}` : `سجل الأيام — ${rLab(st.a, st.b)}`}</h3><p class="cx-hint" style="margin:0 0 10px">الاستهلاك الفعلي = المشكوك − المتبقي. حسب الوصفة = الأصناف المباعة × جراماتها. <b>الفرق سالب (أحمر) = عجز</b>: خرج لحم أو دجاج أكثر مما تبرّره الأصناف المباعة — إما الوصفة غير دقيقة أو هناك خلل يحتاج تحقق. موجب = خرج أقل من الوصفة.</p>${one ? R.map(dayCards).join("") : ""}`;
   table("#skh", "skewer", [
-    { k: "day", t: "اليوم", f: r => `<b>${dLab(r.day)}</b><br><small class="cx-hint">الشك: ${esc(r.by || "—")}${r.leftBy ? ` · المتبقي: ${esc(r.leftBy)}` : ""}</small>`, x: r => r.day },
+    { k: "day", t: "اليوم", f: r => `<b>${dLab(r.day)}</b>${r.test ? ` <span class="cx-tag test">تجريبي</span>` : ""}<br><small class="cx-hint">الشك: ${esc(r.by || "—")}${r.leftBy ? ` · المتبقي: ${esc(r.leftBy)}` : ""}</small>`, x: r => r.day },
     ...SK_KEYS.flatMap(t => [
       { k: t + "l", t: `${SK_T[t]}: المشكوك`, num: 1, sv: r => r[t].loaded, f: r => `<span class="num">${nf(r[t].loaded, 1)}</span>${r[t].adds.length ? `<br><small class="cx-hint">عند الفتح <span class="num">${nf(r[t].open, 1)}</span> + مضاف ${addsTxt(r[t].adds)}</small>` : ""}`, x: r => r[t].loaded },
       { k: t + "w", t: "المتبقي", num: 1, sv: r => r[t].left ?? -1, f: r => r[t].left == null ? "—" : `<span class="num">${nf(r[t].left, 1)}</span>`, x: r => r[t].left },
       { k: t + "c", t: "الاستهلاك الفعلي", num: 1, sv: r => r[t].consumed ?? -1, f: r => r[t].consumed == null ? "—" : `<span class="num">${nf(r[t].consumed, 1)}</span>`, x: r => r[t].consumed },
       { k: t + "r", t: "حسب الوصفة", num: 1, sv: r => r[t].theo, f: r => `<span class="num">${nf(r[t].theo, 1)}</span>`, x: r => r[t].theo },
       { k: t + "d", t: "الفرق", num: 1, sv: r => r[t].diff ?? 0, f: r => diffTag(r[t]), x: r => r[t].diff },
-      { k: t + "o", t: "آخر طلب", f: r => r[t].last ? `<span class="num">${tm(r[t].last)}</span>${r.closedAt && r.closedAt > r[t].last ? `<br><small class="cx-hint">قبل التقفيل بـ <span class="num">${hrs(r.closedAt - r[t].last)}</span> ساعة</small>` : ""}` : "—", x: r => r[t].last ? tm(r[t].last) : "" }])],
-    R, { sort: "day", pageSize: 40, title: "سجل الأيام", empty: "لا توجد أيام مكتملة بعد: تظهر بعد تقفيل أول وردية سُجّل فيها السيخ." });
-  $("#skhh").innerHTML = `<h3 style="margin:0 0 6px">سجل الأيام</h3><p class="cx-hint" style="margin:0 0 10px">الاستهلاك الفعلي = المشكوك − المتبقي. حسب الوصفة = الأصناف المباعة × جراماتها. <b>الفرق سالب (أحمر) = عجز</b>: خرج لحم أو دجاج أكثر مما تبرّره الأصناف المباعة — إما الوصفة غير دقيقة أو هناك خلل يحتاج تحقق. موجب = خرج أقل من الوصفة.</p>`;
+      { k: t + "o", t: "آخر طلب", f: r => r[t].last ? `<span class="num">${tm(r[t].last)}</span>${closeGap(r, t) ? `<br><small class="cx-hint">قبل التقفيل بـ <span class="num">${hrs(closeGap(r, t))}</span> ساعة</small>` : ""}` : "—", x: r => r[t].last ? tm(r[t].last) : "" }])],
+    R, { sort: "day", pageSize: 40, title: "السيخ اليومي", foot, empty: one ? "لا توجد وردية مقفلة سُجّل فيها السيخ في هذا اليوم." : "لا توجد أيام مقفلة سُجّل فيها السيخ في هذه الفترة." });
 };
 
 PAGES.loyalty = async () => {
