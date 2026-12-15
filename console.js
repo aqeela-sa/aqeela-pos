@@ -65,14 +65,14 @@ const NAV = [
   { id: "orders", ic: "cart", t: "الطلبات" },
   { id: "customers", ic: "people", t: "العملاء" },
   { id: "compare", ic: "compare", t: "المقارنة" },
-  { g: "reports", ic: "trend", t: "التقارير", items: [["sales", "المبيعات"], ["pays", "المدفوعات"], ["items", "تحليل القائمة"], ["hours", "المبيعات بالساعة"], ["disc", "الخصومات والإلغاءات"], ["shifts", "الورديات"]] },
+  { g: "reports", ic: "trend", t: "التقارير", items: [["report", "المبيعات حسب…"], ["sales", "المبيعات"], ["pays", "المدفوعات"], ["items", "تحليل القائمة"], ["hours", "المبيعات بالساعة"], ["disc", "الخصومات والإلغاءات"], ["shifts", "الورديات"]] },
   { id: "stock", ic: "bag", t: "المخزون" },
   { id: "skewer", ic: "chef", t: "السيخ اليومي" },
   { id: "menu", ic: "food", t: "قائمة المنتجات" },
   { g: "admin", ic: "gear", t: "إدارة", items: [["staff", "الكاشيرون والرموز"], ["store", "الإيصال والإعدادات"], ["loyalty", "برنامج الولاء"], ["verify", "التحقق من إيصال"], ["viewers", "حسابات المتابعة"], ["account", "حسابي وكلمة المرور"]] },
 ];
-const TITLES = { skewer: "السيخ اليومي", viewers: "حسابات المتابعة", compare: "المقارنة", dash: "الملخص", orders: "الطلبات", customers: "العملاء", sales: "تقرير المبيعات", hours: "المبيعات بالساعة", pays: "تقرير المدفوعات", items: "تحليل القائمة", disc: "الخصومات والإلغاءات", shifts: "الورديات", stock: "المخزون — التغليف", menu: "قائمة المنتجات والأسعار", staff: "الكاشيرون والرموز", store: "الإيصال والإعدادات", loyalty: "برنامج الولاء", verify: "التحقق من إيصال", account: "حسابي" };
-const PARENT = { viewers: "إدارة", sales: "التقارير", hours: "التقارير", pays: "التقارير", items: "التقارير", disc: "التقارير", shifts: "التقارير", staff: "إدارة", store: "إدارة", loyalty: "إدارة", verify: "إدارة", account: "إدارة" };
+const TITLES = { skewer: "السيخ اليومي", viewers: "حسابات المتابعة", compare: "المقارنة", dash: "الملخص", orders: "الطلبات", customers: "العملاء", report: "المبيعات حسب القسم", sales: "تقرير المبيعات", hours: "المبيعات بالساعة", pays: "تقرير المدفوعات", items: "تحليل القائمة", disc: "الخصومات والإلغاءات", shifts: "الورديات", stock: "المخزون — التغليف", menu: "قائمة المنتجات والأسعار", staff: "الكاشيرون والرموز", store: "الإيصال والإعدادات", loyalty: "برنامج الولاء", verify: "التحقق من إيصال", account: "حسابي" };
+const PARENT = { viewers: "إدارة", report: "التقارير", sales: "التقارير", hours: "التقارير", pays: "التقارير", items: "التقارير", disc: "التقارير", shifts: "التقارير", staff: "إدارة", store: "إدارة", loyalty: "إدارة", verify: "إدارة", account: "إدارة" };
 
 export function mount(api, tab) {
   A = api; window.__cxUnmount = unmount;
@@ -115,7 +115,7 @@ const may = p => !viewer() || (A.S.viewer?.pages || []).includes(p);
 const userName = () => (viewer() ? A.S.viewer?.name : "") || ACC.name || (A.S.user?.email ==="abuabraj@gmail.com" ? "عاطف" : (A.S.cashier?.name || "المدير"));
 function net() { const n = $("#cxnet"); if (!n) return; n.classList.toggle("off", !navigator.onLine); n.querySelector("span").textContent = navigator.onLine ? "متصل" : "بدون إنترنت"; }
 function onHash() { const h = location.hash.match(/^#\/admin\/(\w+)/); if (h && TITLES[h[1]] && h[1] !== st.page) go(h[1], true); }
-const save = () => ls.set("st", { open: st.open, p: st.p, cmp: st.cmp, dtab: st.dtab, grp: st.grp, pgrp: st.pgrp, igrp: st.igrp, chart: st.chart, hrs: st.hrs, flt: { ...st.flt }, page: st.page, dkind: st.dkind, ra: st.ra, rb: st.rb, cmpS: st.cmpS, cmpB: st.cmpB });
+const save = () => ls.set("st", { open: st.open, p: st.p, cmp: st.cmp, dtab: st.dtab, grp: st.grp, pgrp: st.pgrp, igrp: st.igrp, chart: st.chart, hrs: st.hrs, flt: { ...st.flt }, page: st.page, dkind: st.dkind, ra: st.ra, rb: st.rb, cmpS: st.cmpS, cmpB: st.cmpB, rby: st.rby, rgrp: st.rgrp, rmet: st.rmet });
 
 function go(page, noPush) {
   if (!may(page)) page = (A.S.viewer?.pages || ["dash"])[0];
@@ -867,6 +867,132 @@ PAGES.hours = async () => {
     { foot: { label: sel.length > 1 ? `مجموع ${ni(sel.length)} ساعات` : "المجموع", ...foot }, title: "المبيعات بالساعة", empty: "لا توجد مبيعات في الساعات المختارة" });
   if (multi) table("#hdb", "hoursd", [{ k: "label", t: "اليوم", sv: r => r.d, f: r => `<b>${esc(r.label)}</b>` }, ...base], days.map(d => row(inSel.filter(o => o.day === d), { d, label: dFull(d) })),
     { foot: { label: "المجموع", ...foot }, title: "الساعات المختارة حسب اليوم", empty: "لا توجد مبيعات في الساعات المختارة" });
+};
+
+/* ---------- تقارير المبيعات «المبيعات حسب…» (على طريقة فودكس) ----------
+   صفحة واحدة: يختار المدير «المبيعات حسب» (القسم، المنتج، الإضافة، الكاشير، العميل، نوع الطلب، مصدر الطلب، الخصم، طريقة الدفع)
+   و«تجميع بـ» بُعداً ثانياً (زمنياً: يوم… سنة، ساعة، يوم من الأسبوع، يوم من الشهر — أو الكاشير، نوع الطلب، المصدر).
+   الأعمدة: الطلبات، الكمية، إجمالي المبيعات ونسبته، الخصم، صافي المبيعات ونسبته، التكلفة، الربح، نسبة التكلفة، متوسط الطلب، الإلغاء (مبلغ وكمية).
+   أصناف الطلب الواحد تأخذ نصيبها من خصمه ومن تكلفة تغليفه بنسبة سعرها، فمجموع أي تقرير = تقرير المبيعات. */
+const RBY = { cat: "القسم", item: "المنتج", mod: "الإضافة", cashier: "الكاشير", customer: "العميل", type: "نوع الطلب", source: "مصدر الطلب", disc: "الخصم", method: "طريقة الدفع" };
+const RBY_LINE = ["cat", "item", "mod"];
+const RGRP = { none: "لا شيء", day: "يوم", week: "أسبوع", month: "شهر", quarter: "الربع", year: "سنة", hour: "ساعات اليوم", dow: "يوم من الأسبوع", dom: "يوم من الشهر", cashier: "الكاشير", type: "نوع الطلب", source: "مصدر الطلب" };
+const RMET = { net: "صافي المبيعات", gross: "إجمالي المبيعات", qty: "الكمية", n: "عدد الطلبات", gp: "الربح", cost: "التكلفة", disc: "الخصم" };
+const DOW = ["الأحد", "الاثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت"];
+const srcKey = o => o.type === "lokit" || o.type === "hunger" ? o.type : o.via === "phone" ? "phone" : "direct";
+const SRC = { direct: "مباشر (العربة)", phone: "طلب اتصال", lokit: "لوكيت", hunger: "هنقرستيشن" };
+const dowOf = d => new Date(d + "T12:00:00").getDay();
+function rGrpKey(o, g) {
+  if (g === "quarter") return `${o.day.slice(0, 4)}-Q${Math.floor((+o.day.slice(5, 7) - 1) / 3) + 1}`;
+  if (g === "year") return o.day.slice(0, 4);
+  if (g === "dow") return dowOf(o.day);
+  if (g === "dom") return +o.day.slice(8);
+  if (g === "source") return srcKey(o);
+  return grpKey(o, g);
+}
+function rGrpLabel(k, g) {
+  if (g === "quarter") return `الربع ${k.slice(-1)} ${k.slice(0, 4)}`;
+  if (g === "year") return String(k);
+  if (g === "dow") return DOW[k];
+  if (g === "dom") return `يوم ${k}`;
+  if (g === "source") return SRC[k] || k;
+  return grpLabel(k, g);
+}
+/* the facts: one per order (or per payment method), or one per line / addition for the line reports */
+function rFacts(L, by) {
+  const F2 = [], catOf = id => A.S.menu.find(m => m.id === id)?.cat || "", catL = k => A.CATS.find(c => c[0] === k)?.[1] || (k ? k : "بدون قسم");
+  const names = new Map(); L.forEach(o => { if (o.phone && o.name) names.set(o.phone, o.name); });
+  for (const o of L) {
+    const ok = isOk(o), vd = isVoid(o); if (!ok && !vd) continue;
+    const sub = +(o.subtotal ?? o.total) || 0, tot = +o.total || 0, f = sub ? tot / sub : 1, c = cogsOf(o), q = qtyOf(o);
+    const base = { o: o.id, ok, day: o.day, ord: o };
+    if (RBY_LINE.includes(by)) {
+      const push = (key, label, qty, gross, cost) => F2.push({ ...base, key, label, qty, gross, net: gross * f, disc: gross - gross * f, cost: cost + (sub ? c.pack * gross / sub : 0) });
+      for (const l of o.lines || []) {
+        const lc = (l.cost ?? A.itemCost(l.id) ?? 0) * l.qty;
+        if (by === "cat") push(catOf(l.id) || "—", catL(catOf(l.id)), l.qty, l.qty * l.price, lc);
+        if (by === "item") push(l.ref || l.name, l.name, l.qty, l.qty * l.price, lc);
+        for (const m of l.mods || []) {
+          const mc = (m.cost ?? A.itemCost(m.id) ?? 0) * l.qty, mk = catOf(m.id) || "extras";
+          if (by === "cat") push(mk, catL(mk), l.qty, l.qty * m.price, mc);
+          if (by === "mod" || by === "item") push((m.ref || m.name) + (by === "item" ? "·m" : ""), by === "item" ? `${m.name} (إضافة)` : m.name, l.qty, l.qty * m.price, mc);
+        }
+      }
+      continue;
+    }
+    const one = (key, label, share = 1) => F2.push({ ...base, key, label, qty: q * share, gross: sub * share, net: tot * share, disc: (sub - tot) * share, cost: (c.food + c.pack) * share });
+    if (by === "cashier") one(o.cashierName || "—", o.cashierName || "—");
+    else if (by === "customer") one(o.phone || "", o.phone ? `${names.get(o.phone) ? names.get(o.phone) + " · " : ""}${o.phone}` : "بدون رقم جوال");
+    else if (by === "type") one(o.type, A.TYPES.find(t => t[0] === o.type)?.[1] || o.type);
+    else if (by === "source") one(srcKey(o), SRC[srcKey(o)]);
+    else if (by === "disc") { const d = o.discount, k = !d ? "" : d.by === "loyalty" ? "loyalty" : (d.reason || "manual"); one(k, !d ? "بدون خصم" : d.by === "loyalty" ? "مكافأة الولاء" : d.reason || "خصم يدوي"); }
+    else if (by === "method") { const ms = Object.keys(A.METHODS).filter(k => A.hasM(o, k)); if (!ms.length) one(o.method || "—", A.METHODS[o.method] || o.method || "—");
+      ms.forEach(k => one(k, A.METHODS[k], tot ? A.paidBy(o, k) / tot : 1 / ms.length)); }
+  }
+  return F2;
+}
+function rRows(F2, g) {
+  const M = new Map();
+  for (const x of F2) {
+    const gk = g === "none" ? "" : rGrpKey(x.ord, g), k = x.key + "\u0001" + gk;
+    const r = M.get(k) || M.set(k, { key: x.key, label: x.label, gk, gl: g === "none" ? "" : rGrpLabel(gk, g), ids: new Set(), qty: 0, gross: 0, net: 0, disc: 0, cost: 0, vT: 0, vQ: 0 }).get(k);
+    if (x.ok) { r.ids.add(x.o); r.qty += x.qty; r.gross += x.gross; r.net += x.net; r.disc += x.disc; r.cost += x.cost; } else { r.vT += x.gross; r.vQ += x.qty; }
+  }
+  const R = [...M.values()], TG = R.reduce((s, r) => s + r.gross, 0), TN = R.reduce((s, r) => s + r.net, 0);
+  R.forEach(r => { r.n = r.ids.size; r.gp = r.net - r.cost; r.cpct = r.net ? r.cost / r.net * 100 : NaN; r.avg = r.n ? r.net / r.n : 0; r.gpct = TG ? r.gross / TG * 100 : 0; r.npct = TN ? r.net / TN * 100 : 0; });
+  return R;
+}
+PAGES.report = async () => {
+  st.rby = RBY[st.rby] ? st.rby : "cat"; st.rgrp = RGRP[st.rgrp] ? st.rgrp : "none"; st.rmet = RMET[st.rmet] ? st.rmet : "net";
+  TITLES.report = `المبيعات حسب ${RBY[st.rby]}`;
+  const [rb, rbind] = rangeBtn(PAGES.report); let all = [];
+  const sel = (id, cur, O, lab) => `<label style="display:inline-flex;align-items:center;gap:8px;color:#71717A;font-size:14px">${lab}<select class="cx-sel" id="${id}">${Object.entries(O).map(([k, l]) => `<option value="${k}" ${cur === k ? "selected" : ""}>${l}</option>`).join("")}</select></label>`;
+  page(`<div class="cx-ctl">${sel("rby", st.rby, RBY, "المبيعات حسب")}${rb}${sel("rgrp", st.rgrp, RGRP, "تجميع بـ")}<span class="cx-sp"></span><button class="cx-btn ${st.chart ? "on" : ""}" id="rch">${ic("chart")}الرسم البياني</button>${fltBtn()}</div>${fltChips()}<div id="rb">${loadingTable()}</div>`,
+    { sub: "اختر «المبيعات حسب» و«تجميع بـ» — مثل تقارير فودكس، من طلبات كاشير AQ", acts: expBtn() });
+  rbind(); bindExp();
+  $("#rby").onchange = e => { st.rby = e.target.value; save(); PAGES.report(); };
+  $("#rgrp").onchange = e => { st.rgrp = e.target.value; save(); PAGES.report(); };
+  $("#rch").onclick = () => { st.chart = !st.chart; save(); PAGES.report(); };
+  try { all = await load(st.a, st.b); bindFlt(PAGES.report, all.map(o => o.cashierName)); } catch (e) { $("#rb").innerHTML = errBox(e); return; }
+  if (st.page !== "report") return;
+  const L = applyF(all), by = st.rby, g = st.rgrp, line = RBY_LINE.includes(by), R = rRows(rFacts(L, by), g), a = agg(L);
+  const timeG = ["day", "week", "month", "quarter", "year", "hour", "dow", "dom"].includes(g);
+  R.sort((x, y) => g === "none" ? y.net - x.net : (x.label === y.label ? (timeG ? (x.gk < y.gk ? -1 : 1) : y.net - x.net) : 0));
+  if (g !== "none") { const tot = new Map(); R.forEach(r => tot.set(r.key, (tot.get(r.key) || 0) + r.net)); R.sort((x, y) => x.key === y.key ? (timeG ? (x.gk < y.gk ? -1 : x.gk > y.gk ? 1 : 0) : y.net - x.net) : tot.get(y.key) - tot.get(x.key)); }
+  const sum = k => R.reduce((s, r) => s + (r[k] || 0), 0), T = { gross: sum("gross"), disc: sum("disc"), net: sum("net"), cost: sum("cost"), qty: sum("qty"), vT: sum("vT"), vQ: sum("vQ") };
+  /* the chart: the primary rows (all groups added up), top 15 by the chosen measure */
+  const top = (() => { const M = new Map(); R.forEach(r => { const x = M.get(r.key) || M.set(r.key, { label: r.label, net: 0, gross: 0, qty: 0, cost: 0, gp: 0, disc: 0, ids: new Set() }).get(r.key);
+    ["net", "gross", "qty", "cost", "gp", "disc"].forEach(k => x[k] += r[k]); r.ids.forEach(i => x.ids.add(i)); }); return [...M.values()].map(x => ({ ...x, n: x.ids.size })).sort((p, q) => q[st.rmet] - p[st.rmet]).slice(0, 15); })();
+  charts.clear(); EXP = [];
+  $("#rb").innerHTML = `<div class="cx-stats"><div class="cx-st"><span>إجمالي المبيعات</span><b class="num">${nf(a.gross)}</b><small>قبل الخصم</small></div>
+      <div class="cx-st"><span>الخصومات</span><b class="num">${nf(a.disc)}</b><small>${ni(a.discN)} طلب</small></div>
+      <div class="cx-st"><span>صافي المبيعات</span><b class="num">${nf(a.net)}</b><small>${ni(a.n)} طلب · ${ni(a.qty)} صنف</small></div>
+      <div class="cx-st"><span>التكلفة</span><b class="num">${nf(a.cost)}</b><small>نسبة التكلفة ${pct(a.cpct)}</small></div>
+      <div class="cx-st"><span>الربح</span><b class="num" style="color:#15803D">${nf(a.gp)}</b><small>صافي المبيعات − التكلفة</small></div>
+      <div class="cx-st"><span>الإلغاءات</span><b class="num">${nf(a.vT)}</b><small>${ni(a.vN)} طلب</small></div></div>
+    ${st.chart && top.length ? `<div class="cx-card" style="margin-bottom:20px"><div class="cx-ch"><h3>${RMET[st.rmet]} حسب ${RBY[by]}${top.length === 15 ? " — أعلى 15" : ""}</h3>${sel("rmet", st.rmet, RMET, "المقياس")}</div>
+      ${chart({ kind: "bar", labels: top.map(x => x.label.length > 12 ? x.label.slice(0, 11) + "…" : x.label), tips: top.map(x => x.label), series: [{ name: RMET[st.rmet], color: "#C1121F", values: top.map(x => x[st.rmet]) }], sub: top.map(x => `${ni(x.n)} طلب`) }, 280)}</div>` : ""}
+    <div class="cx-tcard"><div id="rtb"></div></div>
+    <p class="cx-hint" style="margin:12px 2px 0;line-height:1.8">إجمالي المبيعات = الأسعار قبل الخصم. صافي المبيعات = بعد الخصم. ${line ? "خصم الطلب وتكلفة تغليفه يُوزَّعان على أصنافه بنسبة أسعارها. الطلبات = عدد الطلبات التي فيها هذا الصنف." : by === "method" ? "الطلب المقسّم (كاش + شبكة) يُحسب في كل طريقة بنصيبها من المبلغ." : ""} الإلغاء = الطلبات الملغاة (لا تدخل في المبيعات).${A.S.config?.vat?.on ? "" : " الضريبة غير مفعّلة، فلا يظهر عمودها."}</p>`;
+  if ($("#rmet")) $("#rmet").onchange = e => { st.rmet = e.target.value; save(); PAGES.report(); };
+  const m = k => r => `<span class="num">${nf(r[k])}</span>`;
+  table("#rtb", "rpt" + by + g, [
+    { k: "label", t: RBY[by], sv: r => r.label, f: r => `<b>${esc(r.label)}</b>`, x: r => r.label },
+    ...(g !== "none" ? [{ k: "gl", t: RGRP[g], sv: r => typeof r.gk === "number" ? r.gk : String(r.gk), f: r => esc(r.gl), x: r => r.gl }] : []),
+    { k: "n", t: "الطلبات", num: 1, f: r => `<span class="num">${ni(r.n)}</span>` },
+    { k: "qty", t: "الكمية", num: 1, f: r => `<span class="num">${ni(r.qty)}</span>` },
+    { k: "gross", t: "إجمالي المبيعات", num: 1, f: m("gross") }, { k: "gpct", t: "(إجمالي المبيعات %)", num: 1, f: r => `<span class="num">${pct(r.gpct)}</span>` },
+    { k: "disc", t: "الخصم", num: 1, f: m("disc") },
+    { k: "net", t: "صافي المبيعات", num: 1, f: r => `<b class="num">${nf(r.net)}</b>` }, { k: "npct", t: "(صافي المبيعات %)", num: 1, f: r => `<span class="num">${pct(r.npct)}</span>` },
+    { k: "cost", t: "التكلفة", num: 1, f: m("cost") },
+    { k: "gp", t: "الربح", num: 1, f: r => `<span class="num" style="color:#15803D;font-weight:600">${nf(r.gp)}</span>` },
+    { k: "cpct", t: "نسبة التكلفة", num: 1, sv: r => isNaN(r.cpct) ? -1 : r.cpct, f: r => isNaN(r.cpct) ? "—" : `<span class="cx-tag ${r.cpct > 47 ? "bad" : r.cpct > 45 ? "warn" : "ok"} num">${pct(r.cpct)}</span>` },
+    ...(line ? [] : [{ k: "avg", t: "متوسط الطلب", num: 1, f: m("avg") }]),
+    { k: "vT", t: "مبلغ الإلغاء", num: 1, f: m("vT") }, { k: "vQ", t: "كمية الإلغاء", num: 1, f: r => `<span class="num">${ni(r.vQ)}</span>` }],
+    R, { sort: g === "none" ? "net" : null, pageSize: 100, title: TITLES.report,
+      foot: { label: "المجموع", n: ni(a.n), qty: ni(T.qty), gross: nf(T.gross), gpct: "100%", disc: nf(T.disc), net: nf(T.net), npct: "100%", cost: nf(T.cost), gp: nf(T.net - T.cost), cpct: pct(T.net ? T.cost / T.net * 100 : NaN), avg: line ? "" : nf(a.avg), vT: nf(T.vT), vQ: ni(T.vQ) },
+      empty: "لا توجد مبيعات في هذه الفترة" });
+  drawCharts();
 };
 
 /* ---------- تقرير المدفوعات ---------- */

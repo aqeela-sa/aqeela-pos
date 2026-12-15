@@ -7,7 +7,7 @@ import { orderDays } from "./ordcache.js?v=1";
 import { loyCalc as loyCalcCore, LOY_EXP_DAYS } from "./loycalc.js?v=3";
 import { SK_T, SK_KEYS, skCfg, skLoaded } from "./skewer.js?v=2";
 
-const VERSION = "2.24.3";
+const VERSION = "2.25.0";
 /* the screen language (per device): Arabic or English; the receipt and kitchen ticket stay Arabic */
 const isEn = () => !!(window.aqLang && window.aqLang() === "en");
 const langLink = id => `<button type="button" class="link" id="${id}" data-noi18n style="color:var(--mut);font-size:14px">${isEn() ? "العربية" : "English"}</button>`;
@@ -144,7 +144,7 @@ try { const bc = new BroadcastChannel("aq-pos"), me = rid(6);
 const isAdmin = () => S.role === "admin";
 /* a follow-up account of the manager console (config.viewers, kept under the e-mail with «,» for «.»): it sees only the pages
    the owner gave it, changes nothing, and never opens the sales screen */
-const VIEW_PAGES = [["dash", "الملخص"], ["customers", "العملاء"], ["shifts", "الورديات"], ["sales", "تقرير المبيعات"], ["hours", "المبيعات بالساعة"], ["items", "تحليل القائمة"]];
+const VIEW_PAGES = [["dash", "الملخص"], ["customers", "العملاء"], ["shifts", "الورديات"], ["sales", "تقرير المبيعات"], ["report", "المبيعات حسب…"], ["hours", "المبيعات بالساعة"], ["items", "تحليل القائمة"]];
 const viewerKey = e => String(e || "").trim().toLowerCase().replace(/\./g, ",");
 function viewerOf(cfg, email) { const v = cfg && cfg.viewers && cfg.viewers[viewerKey(email)];
   const pages = v && !v.off && Array.isArray(v.pages) ? v.pages.filter(p => VIEW_PAGES.some(([k]) => k === p)) : [];

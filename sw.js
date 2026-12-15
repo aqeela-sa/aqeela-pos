@@ -3,7 +3,7 @@
    - الملفات ذات رقم الإصدار (?v=): المحفوظ أولاً، فهي لا تتغير أبداً تحت الرقم نفسه — هذا ما يجعل الفتح فورياً.
    - باقي الملفات الثابتة (الخطوط، مكتبة Firebase، الأيقونات): المحفوظ فوراً، ويُحدَّث من الشبكة في الخلفية.
    - فحص التحديث (?u=): الشبكة دائماً. */
-const CACHE = "aq-pos-v108";
+const CACHE = "aq-pos-v109";
 const SHELL = ["./", "index.html", "fb.js", "firebase-config.js", "vendor/firebase.js", "manifest.webmanifest", "icons/icon-192.png", "icons/icon-512.png", "icons/apple-touch-icon.png", "icons/logo.png", "fonts/plex-arabic-400.woff2", "fonts/plex-latin-400.woff2", "fonts/plex-arabic-500.woff2", "fonts/plex-latin-500.woff2", "fonts/plex-arabic-600.woff2", "fonts/plex-latin-600.woff2", "fonts/plex-arabic-700.woff2", "fonts/plex-latin-700.woff2"];
 const SLOW_PAGE = 1500;
 self.addEventListener("install", e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(warm).catch(() => {}).then(() => self.skipWaiting())); });
