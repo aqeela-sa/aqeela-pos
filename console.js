@@ -1180,7 +1180,7 @@ PAGES.loyalty = async () => {
       <label>عدد الطلبات للحصول على مكافأة<input class="cx-in" id="ly_ev" type="number" min="2" max="30" step="1" value="${c.every}"></label>
       <label>نوع المكافأة<select class="cx-in" id="ly_k"><option value="amt" ${c.kind !== "pct" ? "selected" : ""}>خصم مبلغ ثابت (ر.س)</option><option value="pct" ${c.kind === "pct" ? "selected" : ""}>خصم نسبة من الطلب (%)</option></select></label>
       <label><span id="ly_vl">قيمة المكافأة</span><input class="cx-in" id="ly_v" type="number" min="1" step="0.5" value="${c.value}"></label>
-      <label id="ly_mxw">الحد الأقصى للخصم (ر.س)<input class="cx-in" id="ly_mx" type="number" min="0" step="1" value="${+c.max > 0 ? +c.max : ""}" placeholder="بلا حد"><small>للخصم بالنسبة فقط: مثلاً ٥٠٪ حتى ١٠٠ ر.س — طلب بـ ٣٠٠ ر.س خصمه ١٠٠. اتركه فارغاً بلا حد.</small></label>
+      <label id="ly_mxw">الحد الأقصى للخصم (ر.س)<input class="cx-in" id="ly_mx" type="number" min="0" step="1" value="${+c.max > 0 ? +c.max : ""}" placeholder="بلا حد"><small>للخصم بالنسبة فقط: مثلاً ٥٠٪ بحد أقصى ١٠٠ ر.س — طلب بـ ٣٠٠ ر.س خصمه ١٠٠. اتركه فارغاً بلا حد.</small></label>
       <label>أقل مبلغ للطلب ليُحسب ختماً (ر.س)<input class="cx-in" id="ly_m" type="number" min="0" step="1" value="${c.min}"></label>
       <label class="cx-ck"><input type="checkbox" id="ly_d" ${c.perDay ? "checked" : ""}> ختم واحد فقط في اليوم لكل عميل (يمنع تقسيم الطلب لجمع الأختام)</label>
       <label>صلاحية المكافأة (يوم)<input class="cx-in" id="ly_x" type="number" min="0" max="365" step="1" value="${lyExp(c)}"><small>تُحسب من يوم اكتمال البطاقة، وتُصرف الأقدم أولاً، والمنتهية تسقط تلقائياً. صفر = بلا انتهاء. المكافآت التي كانت قبل بدء هذا الشرط (<span class="num">${esc(c.expFrom || LOY_EXP_FROM)}</span>) تُحسب من ذلك اليوم.</small></label>
@@ -1202,7 +1202,7 @@ PAGES.loyalty = async () => {
     $("#ly_vl").textContent = k === "pct" ? "نسبة الخصم (%)" : "مبلغ الخصم (ر.س)";
     const xd = Math.round(+$("#ly_x").value || 0), mx = Math.round(+$("#ly_mx").value || 0);
     $("#ly_mxw").style.display = k === "pct" ? "" : "none";
-    $("#ly_pv").innerHTML = `كل <b class="num">${ev}</b> طلبات${m ? ` (كل طلب <span class="num">${nf(m)}</span> ر.س أو أكثر${$("#ly_d").checked ? "، ختم واحد في اليوم" : ""})` : ""} = <b>${k === "pct" ? `خصم <span class="num">${v}</span>%${mx > 0 ? ` حتى <span class="num">${nf(mx)}</span> ر.س` : ""}` : `خصم <span class="num">${nf(v)}</span> ر.س`}</b> على الطلب التالي${xd ? `، صالحة <span class="num">${xd}</span> يوماً` : ""}. مكافأة واحدة في اليوم.`; };
+    $("#ly_pv").innerHTML = `كل <b class="num">${ev}</b> طلبات${m ? ` (كل طلب <span class="num">${nf(m)}</span> ر.س أو أكثر${$("#ly_d").checked ? "، ختم واحد في اليوم" : ""})` : ""} = <b>${k === "pct" ? `خصم <span class="num">${v}</span>%${mx > 0 ? ` بحد أقصى <span class="num">${nf(mx)}</span> ر.س` : ""}` : `خصم <span class="num">${nf(v)}</span> ر.س`}</b> على الطلب التالي${xd ? `، صالحة <span class="num">${xd}</span> يوماً` : ""}. مكافأة واحدة في اليوم.`; };
   ["ly_k", "ly_v", "ly_ev", "ly_m", "ly_d", "ly_x", "ly_mx"].forEach(id => { $("#" + id).oninput = pv; $("#" + id).onchange = pv; }); pv();
   $("#lyf").onsubmit = async e => { e.preventDefault();
     const v = { on: $("#ly_on").checked, every: Math.round(+$("#ly_ev").value), kind: $("#ly_k").value === "pct" ? "pct" : "amt", value: +$("#ly_v").value, min: Math.max(0, +$("#ly_m").value || 0), perDay: $("#ly_d").checked, from: $("#ly_f").value || "",

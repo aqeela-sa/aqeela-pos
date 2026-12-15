@@ -7,7 +7,7 @@ import { orderDays } from "./ordcache.js?v=1";
 import { loyCalc as loyCalcCore, LOY_EXP_DAYS } from "./loycalc.js?v=3";
 import { SK_T, SK_KEYS, skCfg, skLoaded } from "./skewer.js?v=2";
 
-const VERSION = "2.24.1";
+const VERSION = "2.24.2";
 /* the screen language (per device): Arabic or English; the receipt and kitchen ticket stay Arabic */
 const isEn = () => !!(window.aqLang && window.aqLang() === "en");
 const langLink = id => `<button type="button" class="link" id="${id}" data-noi18n style="color:var(--mut);font-size:14px">${isEn() ? "العربية" : "English"}</button>`;
@@ -743,7 +743,7 @@ const LOY_DEF = { on: false, every: 8, kind: "amt", value: 15, min: 10, perDay: 
 const loyCfg = () => ({ ...LOY_DEF, ...(S.config?.loyalty || {}) });
 const isLoyDisc = d => !!(d && d.by === "loyalty");
 const loyMax = (c = loyCfg()) => c.kind === "pct" && +c.max > 0 ? +c.max : 0;
-const loyRewardTxt = (c = loyCfg()) => c.kind === "pct" ? `خصم ${c.value}%${loyMax(c) ? ` حتى ${m2(loyMax(c)).replace(/\.00$/, "")} ر.س` : ""}` : `خصم ${m2(c.value)} ر.س`;
+const loyRewardTxt = (c = loyCfg()) => c.kind === "pct" ? `خصم ${c.value}%${loyMax(c) ? ` بحد أقصى ${m2(loyMax(c)).replace(/\.00$/, "")} ر.س` : ""}` : `خصم ${m2(c.value)} ر.س`;
 /* the discount a reward puts on the order (a percentage keeps the owner's ceiling) */
 const loyDisc = (c, phone) => ({ kind: c.kind === "pct" ? "pct" : "amt", value: +c.value, ...(loyMax(c) ? { max: loyMax(c) } : {}), reason: "مكافأة الولاء", by: "loyalty", phone, at: Date.now() });
 /* the staff's own numbers (برنامج الولاء ← أرقام الموظفين) never collect stamps or rewards */
