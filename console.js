@@ -1511,7 +1511,7 @@ PAGES.skewer = async () => {
   /* ---------- 4) the days: chart + table for the kind chosen ---------- */
   const RR = [...rows].reverse(), KO = ["chicken", "meat"];
   EXP = [];
-  const dayBlock = r => `<div class="sk2-days">${SK_KEYS.map(t => { const s = r[t];
+  const dayBlock = r => `<div class="sk2-days">${KO.map(t => { const s = r[t];
     return `<div class="cx-card sk2-dc"><div class="sk2-lh"><span class="sk2-em">${EM[t]}</span><b>${SK_T[t]}</b>${r.test ? `<span class="cx-tag test">تجريبي</span>` : ""}<span class="cx-sp"></span>${dTag(s.diff, s.pct)}</div>
       <ol class="sk2-tl">
         <li><i>🔥</i><div><b>الشك عند الفتح: <span class="num">${k1(s.open)}</span> كجم</b><small>${r.at ? `<span class="tm">${tm(r.at)}</span>` : ""} ${esc(r.by || "")}</small></div></li>
