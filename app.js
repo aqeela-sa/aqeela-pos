@@ -6,8 +6,9 @@ import { firebaseConfig } from "./firebase-config.js";
 import { orderDays } from "./ordcache.js?v=1";
 import { loyCalc as loyCalcCore, LOY_EXP_DAYS } from "./loycalc.js?v=3";
 import { SK_T, SK_KEYS, skCfg, skLoaded } from "./skewer.js?v=4";
+import { perfTap, perfWait, perfBoot, perfSummary, perfDirty, perfReset } from "./perf.js?v=1";
 
-const VERSION = "2.32.0";
+const VERSION = "2.33.0";
 /* the screen language (per device): Arabic or English; the receipt and kitchen ticket stay Arabic */
 const isEn = () => !!(window.aqLang && window.aqLang() === "en");
 const langLink = id => `<button type="button" class="link" id="${id}" data-noi18n style="color:var(--mut);font-size:14px">${isEn() ? "العربية" : "English"}</button>`;
@@ -245,6 +246,9 @@ function route() {
 
 /* ---------- screens ---------- */
 function render(view, msg) {
+  /* the silent speed monitor (perf.js): the app ready after opening, and each screen change after a tap */
+  if (view === "pos" || view === "pin" || view === "openshift") perfBoot();
+  if (view !== S.view && view !== "boot") perfTap("screen");
   if (S.view === "admin" && view !== "admin") window.__cxUnmount?.();
   if (S.view !== view) closeModal(); S.view = view; const A = $("#app");
   if (view === "boot") A.innerHTML = `<div class="center"><div class="brand"><div class="logo"><img src="icons/logo.png" alt=""></div><h1>${APP_NAME}</h1><p>جارٍ التحميل…</p></div></div>`;
@@ -480,6 +484,7 @@ function drawMenu() {
   $$("[data-i]").forEach(b => b.onclick = () => { addItem(b.dataset.i); b.classList.remove("tap"); void b.offsetWidth; b.classList.add("tap"); });
 }
 function addItem(id) {
+  perfTap("add");
   const it = S.menu.find(m => m.id === id); if (!it || !avail(it)) return;
   const L = S.cart.lines;
   if (it.addon) {
@@ -1130,7 +1135,7 @@ async function complete(method, given, change, ord, pays) {
     { const lr_ = ord.phone && loyCfg().on ? LOY.get(ord.phone) : null;
       if (lr_ && !lr_.cache && Date.now() - lr_.t < 30 * 60e3) { const k = loyCalc([...loyLocal(ord.phone, lr_.L).filter(x => x.id !== ord.id), { ...ord, ...u }], loyCfg(), !!ord.test); u.loy = { s: k.stamps, of: k.every, r: k.rewards, x: k.next || "" }; } }
     const o = Object.assign(ord, u); o.code = receiptCode(o); u.code = o.code;
-    fire(ordUpd(o.id, u), "دفع الطلب"); keepLocal(o); drawTop();
+    fire(perfWait("save", ordUpd(o.id, u)), "دفع الطلب"); keepLocal(o); drawTop();
     showDone(o); if (S.device.autoPrint) autoPrint(o, { receipt: true, drawer: cashIn });
     return;
   }
@@ -1140,7 +1145,7 @@ async function complete(method, given, change, ord, pays) {
   { const lr_ = o.phone && loyCfg().on ? LOY.get(o.phone) : null;
     if (lr_ && !lr_.cache && Date.now() - lr_.t < 30 * 60e3) { const k = loyCalc([...loyLocal(o.phone, lr_.L).filter(x => x.id !== o.id), o], loyCfg(), !!o.test); o.loy = { s: k.stamps, of: k.every, r: k.rewards, x: k.next || "" }; } }
   o.code = receiptCode(o);
-  fire(ordSet(o), "الطلب");
+  fire(perfWait("save", ordSet(o)), "الطلب");
   keepLocal(o);
   resetCart();
   showDone(o);
@@ -1329,6 +1334,7 @@ function voidOpen(o) {
     unpaidList().length ? openUnpaid() : closeModal(); };
 }
 function showDone(o) {
+  perfTap("pay");
   const chg = hasM(o, "cash") && o.change > 0;
   modal(`<div class="mdl-b"><div class="done"><div class="ck">${ic("check")}</div><div class="muted">تم تسجيل الطلب</div><div class="no num">${(o.no ?? "")}</div>
     <div class="dmeta"><span>${ic(TYPE_IC[o.type])}${TYPES.find(t => t[0] === o.type)[1]}</span><span>${ic(o.method === "cash" ? "cash" : isAgg(o.method) ? TYPE_IC[o.method] : "card")}${mLabel(o)}</span><span><b class="num">${m2(o.total)}</b> ر.س</span></div>
@@ -1999,6 +2005,8 @@ function setShift(sh) {
     S.shiftOrders = s.docs.map(d => d.data()); if ($("#shift-sum")) drawShiftSum();
   }, e => console.error(e));
 }
+/* the speed readings go on the open shift every 10 minutes (one small write), and with the close */
+setInterval(() => { if (S.shift && S.shift.status !== "closed" && perfDirty()) F.updateDoc(D("shifts", S.shift.id), { perf: perfSummary() }).catch(() => {}); }, 10 * 60e3);
 function saveShift() { const sh = { ...S.shift, updatedAt: Date.now() }; S.shift = sh; ls.set("shift", sh); fire(F.setDoc(D("shifts", sh.id), sh), "الوردية"); }
 
 function drawOpenShift() {
@@ -2231,8 +2239,9 @@ function closeShiftResult(counted, den, term) {
     $("#ok").disabled = true;
     const sh = { ...S.shift, status: "closed", closedAt: Date.now(), closedBy: { ...S.cashier }, counted, denoms: den, terminal: term, note,
       cashiers: [...new Set([...(S.shift.cashiers || []), ...S.shiftOrders.map(o => o.cashierName)])],
+      perf: perfSummary(),
       summary: { mode: c.mode, salesCash: c.salesCash, count: c.count, total: c.total, m: c.m, n: c.n, ty: c.ty, disc: c.disc, voidN: c.voidN, voidT: c.voidT, cin: c.cin, cout: c.cout, expected: c.expected, diff, tdiff, items: c.items } };
-    S.shift = sh; saveShift(); const orders = S.shiftOrders;
+    S.shift = sh; saveShift(); perfReset(); const orders = S.shiftOrders;
     setShift(null); S.cashier = null; ls.set("cashier", null);
     const cv = await drawShiftReport(sh, orders); render("pin");
     modal(`${mh("تم تقفيل الوردية ✓")}<div class="mdl-b"><img class="rcpt" src="${cv.toDataURL("image/png")}" alt="تقرير الوردية" style="width:300px"></div>

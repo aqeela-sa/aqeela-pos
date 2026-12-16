@@ -5,6 +5,7 @@
 
 import { SK_T, SK_KEYS, skCfg, skDay, skRawG } from "./skewer.js?v=4";
 import { LOY_EXP_DAYS, LOY_EXP_FROM } from "./loycalc.js?v=3";
+import { perfAdd, perfRaw } from "./perf.js?v=1";
 const lyExp = c => c.expDays == null || c.expDays === "" ? LOY_EXP_DAYS : +c.expDays || 0;
 let A, root, ro, st;
 const $ = s => root.querySelector(s), $$ = s => [...root.querySelectorAll(s)];
@@ -69,10 +70,10 @@ const NAV = [
   { id: "stock", ic: "bag", t: "المخزون" },
   { id: "skewer", ic: "chef", t: "السيخ اليومي" },
   { id: "menu", ic: "food", t: "قائمة المنتجات" },
-  { g: "admin", ic: "gear", t: "إدارة", items: [["staff", "الكاشيرون والرموز"], ["store", "الإيصال والإعدادات"], ["loyalty", "برنامج الولاء"], ["verify", "التحقق من إيصال"], ["viewers", "حسابات المتابعة"], ["account", "حسابي وكلمة المرور"]] },
+  { g: "admin", ic: "gear", t: "إدارة", items: [["staff", "الكاشيرون والرموز"], ["store", "الإيصال والإعدادات"], ["loyalty", "برنامج الولاء"], ["verify", "التحقق من إيصال"], ["viewers", "حسابات المتابعة"], ["perf", "سرعة البرنامج"], ["account", "حسابي وكلمة المرور"]] },
 ];
-const TITLES = { speed: "سرعة الخدمة", eod: "تقرير نهاية اليوم", skewer: "السيخ اليومي", viewers: "حسابات المتابعة", compare: "المقارنة", dash: "الملخص", orders: "الطلبات", customers: "العملاء", report: "المبيعات حسب القسم", sales: "تقرير المبيعات", hours: "المبيعات بالساعة", pays: "تقرير المدفوعات", items: "تحليل القائمة", disc: "الخصومات والإلغاءات", shifts: "الورديات", stock: "المخزون — التغليف", menu: "قائمة المنتجات والأسعار", staff: "الكاشيرون والرموز", store: "الإيصال والإعدادات", loyalty: "برنامج الولاء", verify: "التحقق من إيصال", account: "حسابي" };
-const PARENT = { speed: "التقارير", eod: "التقارير", viewers: "إدارة", report: "التقارير", sales: "التقارير", hours: "التقارير", pays: "التقارير", items: "التقارير", disc: "التقارير", shifts: "التقارير", staff: "إدارة", store: "إدارة", loyalty: "إدارة", verify: "إدارة", account: "إدارة" };
+const TITLES = { perf: "سرعة البرنامج", speed: "سرعة الخدمة", eod: "تقرير نهاية اليوم", skewer: "السيخ اليومي", viewers: "حسابات المتابعة", compare: "المقارنة", dash: "الملخص", orders: "الطلبات", customers: "العملاء", report: "المبيعات حسب القسم", sales: "تقرير المبيعات", hours: "المبيعات بالساعة", pays: "تقرير المدفوعات", items: "تحليل القائمة", disc: "الخصومات والإلغاءات", shifts: "الورديات", stock: "المخزون — التغليف", menu: "قائمة المنتجات والأسعار", staff: "الكاشيرون والرموز", store: "الإيصال والإعدادات", loyalty: "برنامج الولاء", verify: "التحقق من إيصال", account: "حسابي" };
+const PARENT = { perf: "إدارة", speed: "التقارير", eod: "التقارير", viewers: "إدارة", report: "التقارير", sales: "التقارير", hours: "التقارير", pays: "التقارير", items: "التقارير", disc: "التقارير", shifts: "التقارير", staff: "إدارة", store: "إدارة", loyalty: "إدارة", verify: "إدارة", account: "إدارة" };
 
 export function mount(api, tab) {
   A = api; window.__cxUnmount = unmount;
@@ -126,7 +127,9 @@ function go(page, noPush) {
   drawNav();
   $("#cxcrumb").innerHTML = PARENT[page] ? `<span>${PARENT[page]}</span><span>›</span><b>${TITLES[page]}</b>` : `<b>${TITLES[page]}</b>`;
   charts.clear(); $("#cxp").scrollTop = 0;
-  (PAGES[page] || PAGES.dash)();
+  /* the speed monitor: from the tap until the page has drawn its data */
+  const t0 = performance.now(), pg = page;
+  Promise.resolve((PAGES[page] || PAGES.dash)()).then(() => requestAnimationFrame(() => requestAnimationFrame(() => { if (st.page === pg) perfAdd("page:" + pg, performance.now() - t0); })), () => {});
 }
 function drawNav() {
   const NV = viewer() ? NAV.map(n => n.g ? { ...n, items: n.items.filter(([k]) => may(k)) } : n).filter(n => n.g ? n.items.length : may(n.id)) : NAV;
@@ -1331,6 +1334,50 @@ PAGES.speed = async () => {
     { k: "m", t: useK ? "وقت التحضير" : "الانتظار", num: 1, sv: x => x.m, f: x => useK ? kTag(x.m) : `<b>${mn(x.m)}</b>`, x: x => r2(x.m) }],
     slow, { sort: "m", onRow: x => orderDrawer(x.o), title: useK ? "أبطأ الطلبات" : "أطول انتظار", empty: "لا توجد طلبات" });
   drawCharts();
+};
+
+/* ---------- سرعة البرنامج (perf.js) ----------
+   قراءات حقيقية من كل جهاز: جهاز الكاشير يُرفق ملخصه بالوردية، وهذا الجهاز يعرض قراءاته هو (فتح صفحات اللوحة). */
+const PF = {
+  add: ["إضافة صنف للسلة", "tap", "من لمس الصنف حتى يظهر في السلة"],
+  pay: ["الدفع", "tap", "من الضغط على الدفع حتى تظهر شاشة «تم تسجيل الطلب»"],
+  screen: ["تغيير الشاشة", "tap", "من اللمس حتى تظهر الشاشة الجديدة"],
+  save: ["حفظ الطلب في السيرفر", "save", "حتى يؤكد Firebase استلام الطلب (لا يؤخر الكاشير)"],
+  boot: ["فتح البرنامج", "boot", "من فتح البرنامج حتى تجهز الشاشة"],
+};
+const PF_LIM = { tap: [150, 400], save: [800, 2500], boot: [2500, 6000], page: [500, 1500] };
+const sec = ms => ms == null ? "—" : ms < 1000 ? `<span class="num">${nf(ms / 1000, 2)}</span> ث` : `<span class="num">${nf(ms / 1000, 1)}</span> ث`;
+const pfTag = (ms, kind) => { if (ms == null) return "—"; const [g, w] = PF_LIM[kind]; return `<span class="cx-tag ${ms <= g ? "ok" : ms <= w ? "warn" : "bad"}">${sec(ms)}</span>`; };
+const pfWord = (ms, kind) => { const [g, w] = PF_LIM[kind]; return ms <= g ? "ممتاز" : ms <= w ? "مقبول" : "بطيء"; };
+PAGES.perf = async () => {
+  if (st.a === st.b && st.a === A.bizDay() && !PAGES.perf.init) { st.a = A.addDays(st.b, -6); PAGES.perf.init = 1; }
+  const [rb, rbind] = rangeBtn(PAGES.perf);
+  page(`<div class="cx-ctl">${rb}<span class="cx-sp"></span><button class="cx-sw ${st.flt.test ? "on" : ""}" id="pfx" type="button"><i></i>إظهار التجريبي</button></div><div id="pfb">${loadingCards(3, 160)}</div>`,
+    { sub: "قراءات حقيقية من الأجهزة: كم ثانية تأخذ كل لمسة حتى تظهر نتيجتها — الأخضر ممتاز، البرتقالي مقبول، الأحمر بطيء", acts: expBtn() });
+  rbind(); bindExp(); $("#pfx").onclick = () => { st.flt.test = !st.flt.test; save(); PAGES.perf(); };
+  let SH; try { SH = (await load(st.a, st.b, "shifts")).filter(s => (st.flt.test || !s.test) && s.perf).sort((a, b) => (b.openedAt || 0) - (a.openedAt || 0)); } catch (e) { $("#pfb").innerHTML = errBox(e); return; }
+  if (st.page !== "perf") return;
+  EXP = [];
+  /* the period, all shifts together: the median of the shifts' medians and the worst of their slowest 10% */
+  const agg2 = k => { const X = SH.map(s => s.perf[k]).filter(Boolean); if (!X.length) return null; const n = X.reduce((a, x) => a + x.n, 0);
+    return { n, med: Math.round(X.reduce((a, x) => a + x.med * x.n, 0) / n), p90: Math.max(...X.map(x => x.p90)), max: Math.max(...X.map(x => x.max)) }; };
+  const cards = Object.entries(PF).map(([k, [t, kind, d]]) => { const x = agg2(k);
+    return `<div class="cx-st"><span>${t}</span><b>${x ? pfTag(x.med, kind) : "—"}</b><small>${x ? `${pfWord(x.med, kind)} · أبطأ 10%: ${sec(x.p90)} · <span class="num">${ni(x.n)}</span> قراءة` : "لا قراءات بعد"}</small><small class="cx-hint" style="display:block;margin-top:4px">${d}</small></div>`; }).join("");
+  const mine = Object.entries(perfRaw()).filter(([k, a]) => k.startsWith("page:") && a.length).map(([k, a]) => { const s2 = [...a].sort((x, y) => x - y), q = p => s2[Math.min(s2.length - 1, Math.floor(p * (s2.length - 1)))];
+    return { k: k.slice(5), t: TITLES[k.slice(5)] || k.slice(5), n: a.length, med: q(.5), p90: q(.9), max: s2.at(-1) }; });
+  $("#pfb").innerHTML = `
+    <section class="sk2-sec"><div class="sk2-sh"><h2>جهاز الكاشير</h2><p>يُسجَّل تلقائياً أثناء العمل ويُرفق بالوردية كل 10 دقائق وعند التقفيل. ${SH.length ? `<span class="num">${ni(SH.length)}</span> وردية فيها قراءات.` : ""}</p></div>
+      ${SH.length ? `<div class="cx-stats">${cards}</div><div class="cx-tcard"><div id="pft"></div></div>` : `<div class="cx-note">لا توجد قراءات من جهاز الكاشير بعد في هذه الفترة. تبدأ القراءات من أول وردية بعد التحديث (الإصدار 2.33.0)، وتظهر هنا بعد 10 دقائق من العمل أو بعد التقفيل.</div>`}</section>
+    <section class="sk2-sec"><div class="sk2-sh"><h2>هذا الجهاز — صفحات لوحة المدير</h2><p>من الضغط على الصفحة حتى تظهر بياناتها كاملة. <span class="num">${ni(mine.reduce((a, x) => a + x.n, 0))}</span> قراءة.</p></div>
+      ${mine.length ? `<div class="cx-tcard"><div id="pfm"></div></div>` : `<div class="cx-note">لا قراءات بعد على هذا الجهاز — تُسجّل مع كل صفحة تفتحها.</div>`}</section>`;
+  if (SH.length) table("#pft", "perfsh", [
+    { k: "day", t: "الوردية", sv: s => s.openedAt, f: s => `<b>${dLab(s.day)}</b> <span class="tm">${tm(s.openedAt)}</span>${s.test ? ` <span class="cx-tag test">تجريبي</span>` : ""}<br><small class="cx-hint">${esc((s.cashiers || [s.openedBy?.name]).join("، "))} · ${esc(s.perf._dev || "")}</small>`, x: s => s.day },
+    ...Object.entries(PF).map(([k, [t, kind]]) => ({ k, t, num: 1, sv: s => s.perf[k]?.med ?? -1, f: s => s.perf[k] ? `${pfTag(s.perf[k].med, kind)}<br><small class="cx-hint">أبطأ 10%: ${sec(s.perf[k].p90)}</small>` : "—", x: s => s.perf[k]?.med ?? "" }))],
+    SH, { sort: "day", title: "سرعة جهاز الكاشير" });
+  if (mine.length) table("#pfm", "perfme", [
+    { k: "t", t: "الصفحة", f: x => `<b>${esc(x.t)}</b>` }, { k: "n", t: "مرات الفتح", num: 1, f: x => `<span class="num">${ni(x.n)}</span>` },
+    { k: "med", t: "المعتاد", num: 1, f: x => pfTag(x.med, "page") }, { k: "p90", t: "أبطأ 10%", num: 1, f: x => sec(x.p90) }, { k: "max", t: "الأبطأ", num: 1, f: x => sec(x.max) }],
+    mine, { sort: "med", title: "صفحات لوحة المدير — هذا الجهاز" });
 };
 
 /* ---------- الورديات ---------- */
