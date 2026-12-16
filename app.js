@@ -7,7 +7,7 @@ import { orderDays } from "./ordcache.js?v=1";
 import { loyCalc as loyCalcCore, LOY_EXP_DAYS } from "./loycalc.js?v=3";
 import { SK_T, SK_KEYS, skCfg, skLoaded } from "./skewer.js?v=4";
 
-const VERSION = "2.30.4";
+const VERSION = "2.31.0";
 /* the screen language (per device): Arabic or English; the receipt and kitchen ticket stay Arabic */
 const isEn = () => !!(window.aqLang && window.aqLang() === "en");
 const langLink = id => `<button type="button" class="link" id="${id}" data-noi18n style="color:var(--mut);font-size:14px">${isEn() ? "العربية" : "English"}</button>`;
@@ -2191,14 +2191,16 @@ function closeShiftFlow() {
     <p class="small muted" style="margin:0 0 12px;line-height:1.7">${fm ? "افصل كاش المبيعات في ظرف للمحاسب، ثم عُدّ <b>العهدة (الفكّة) التي تبقى في الدرج</b> فقط واكتب عدد كل فئة. كاش المبيعات يُحاسَب عليه مع المحاسب في المخالصة." : "عُدّ كل فئة في الدرج واكتب عددها. لا تكتب المبلغ المتوقع، اكتب الموجود فعلاً."}</p>
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px">${DENOMS.map(d => `<div class="f" style="margin:0"><label for="d${String(d).replace(".", "_")}">فئة ${d === 0.5 ? "نصف ريال" : d}</label><input id="d${String(d).replace(".", "_")}" data-d="${d}" type="number" inputmode="numeric" min="0" step="1" dir="ltr" placeholder="العدد"></div>`).join("")}</div>
     <div class="chg" style="background:var(--bg);color:var(--ink)"><span>${fm ? "مجموع العهدة المعدودة" : "مجموع الكاش المعدود"}</span><span class="money" id="ct">0.00</span></div>
-    <div class="f" style="margin-top:14px"><label for="tm">إجمالي تقرير جهاز الشبكة (مدى + فيزا) — اختياري</label><input id="tm" type="number" inputmode="decimal" min="0" step="0.01" dir="ltr" placeholder="من تقرير التسوية في جهاز الدفع"></div></div>
+    <div class="f" style="margin-top:14px"><label for="tm">إجمالي تقرير جهاز الشبكة (مدى + فيزا) — مطلوب</label><input id="tm" type="number" inputmode="decimal" min="0" step="0.01" dir="ltr" placeholder="من تقرير التسوية في جهاز الدفع"><small class="muted" style="display:block;margin-top:6px;font-size:12.5px">اطبع تقرير الإجمالي من جهاز مدى واكتب المبلغ. اكتب 0 إذا لم تكن هناك عمليات شبكة.</small></div></div>
     <div class="mdl-f"><button class="btn ghost" data-close>إلغاء</button><button class="btn" id="nx">التالي</button></div>`);
   const tot = () => r2(DENOMS.reduce((s, d) => s + d * (+$(`[data-d="${d}"]`).value || 0), 0));
   $$("#ov [data-d]").forEach(i => i.oninput = () => { $("#ct").textContent = m2(tot()); });
   $("#nx").onclick = () => {
     if ($$("#ov [data-d]").some(i => i.value !== "" && (+i.value < 0 || !Number.isInteger(+i.value)))) return toast("العدد يجب أن يكون رقماً صحيحاً", true);
     const counted = tot(), den = {}; DENOMS.forEach(d => { const v = +$(`[data-d="${d}"]`).value || 0; if (v) den[d] = v; });
-    const term = $("#tm").value === "" ? null : r2($("#tm").value);
+    /* the terminal's total is required: it is matched with mada + visa in the system in the shift and end-of-day reports */
+    if ($("#tm").value === "" || +$("#tm").value < 0) { toast("اكتب إجمالي تقرير جهاز الشبكة (مدى + فيزا) — اكتب 0 إذا لم تكن هناك عمليات شبكة", true); $("#tm").focus(); $("#tm").scrollIntoView({ block: "center", behavior: "smooth" }); return; }
+    const term = r2($("#tm").value);
     if (!counted && !confirm(fm ? "العهدة المعدودة صفر. هل الدرج فارغ فعلاً؟" : "مجموع الكاش المعدود صفر. هل الدرج فارغ فعلاً؟")) return;
     closeShiftResult(counted, den, term);
   };
