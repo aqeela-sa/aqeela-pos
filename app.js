@@ -8,7 +8,7 @@ import { loyCalc as loyCalcCore, LOY_EXP_DAYS } from "./loycalc.js?v=3";
 import { SK_T, SK_KEYS, skCfg, skLoaded } from "./skewer.js?v=4";
 import { perfTap, perfWait, perfBoot, perfSummary, perfDirty, perfReset } from "./perf.js?v=2";
 
-const VERSION = "2.33.2";
+const VERSION = "2.34.0";
 /* the screen language (per device): Arabic or English; the receipt and kitchen ticket stay Arabic */
 const isEn = () => !!(window.aqLang && window.aqLang() === "en");
 const langLink = id => `<button type="button" class="link" id="${id}" data-noi18n style="color:var(--mut);font-size:14px">${isEn() ? "العربية" : "English"}</button>`;
@@ -781,12 +781,26 @@ function loyDoneShow(k, c, onOk) {
 const LOY = new Map();
 const loyLocal = (phone, base) => { const m = new Map((base || []).map(o => [o.id, o]));
   [...S.shiftOrders, ...S.today].filter(o => o && o.phone === phone).forEach(o => m.set(o.id, o)); return [...m.values()]; };
-async function loyFetch(phone) {
-  const c = LOY.get(phone); if (c && Date.now() - c.t < 60e3) return { ...c, L: loyLocal(phone, c.L) };
-  const q = await F.getDocs(F.query(C("orders"), F.where("phone", "==", phone)));
-  const r = { t: Date.now(), L: q.docs.map(d => ({ id: d.id, ...d.data() })), cache: !!(q.metadata && q.metadata.fromCache) }; LOY.set(phone, r);
-  return { ...r, L: loyLocal(phone, r.L) };
+/* one server query per number at a time: the loyalty box and the customer box share it (they used to send two) */
+const LOYP = new Map(), LOY_WAIT = 1500;
+function loyServer(phone) {
+  let p = LOYP.get(phone);
+  if (!p) { p = F.getDocs(F.query(C("orders"), F.where("phone", "==", phone))).then(q => {
+      const r = { t: Date.now(), L: q.docs.map(d => ({ id: d.id, ...d.data() })), cache: !!(q.metadata && q.metadata.fromCache) }; LOY.set(phone, r); return r; })
+      .finally(() => LOYP.delete(phone));
+    p.catch(() => {}); LOYP.set(phone, p); }
+  return p;
 }
+/* wait: the longest the cashier waits for the answer. Slower than that (a weak network), the answer is «slow»: payment goes on
+   without waiting, the stamp still counts (it comes from the saved order's phone), and `late` brings the full answer when it arrives */
+async function loyFetch(phone, wait = LOY_WAIT) {
+  const c = LOY.get(phone); if (c && Date.now() - c.t < 60e3) return { ...c, L: loyLocal(phone, c.L) };
+  const p = loyServer(phone); let tm;
+  const r = await Promise.race([p, new Promise(res => { tm = setTimeout(() => res(null), wait); })]).finally(() => clearTimeout(tm));
+  if (r) return { ...r, L: loyLocal(phone, r.L) };
+  return { t: Date.now(), L: loyLocal(phone, c ? c.L : []), cache: true, slow: true, late: p };
+}
+const loySlowBox = () => `<div class="loy hint">${ic("star")}<span>الشبكة بطيئة: أكمل الدفع عادي — الختم يُحسب للعميل تلقائياً</span></div>`;
 /* هل يضيف هذا الطلب ختماً (قبل حفظه)؟ */
 const loyEarns = (r, tot, type) => { const c = loyCfg(), t = bizDay(); return !loyStaff(r.phone || (r.L.find(o => o.phone) || {}).phone, c) && !isAgg(type) && tot >= +c.min && !(c.perDay && !S.device.test && r.L.some(o => o.day === t && !o.test === !S.device.test && o.status !== "void" && o.status !== "open" && !isLoyDisc(o.discount) && !isAgg(o.type) && +o.total >= +c.min)); };
 const loyDots = (n, of) => `<span class="loy-dots">${Array.from({ length: Math.min(of, 12) }, (_, i) => `<i class="${i < n ? "on" : ""}"></i>`).join("")}</span>`;
@@ -855,6 +869,7 @@ function loyBind(method, opt = {}) {
     let r; try { r = await loyFetch(d); } catch (e) { if (my === tok) { LGP = ""; box.innerHTML = `<div class="loy hint">${ic("star")}تعذّر التحقق من الأختام الآن</div>`; } return; }
     if (my !== tok) return;
     LGP = "";
+    if (r.slow) { box.innerHTML = loySlowBox(); r.late.then(() => { if (my === tok && box.isConnected) show(); }, () => {}); return; }
     const k = loyCalc(r.L, c, S.device.test), applied = isLoyDisc(cur) && cur.phone === d;
     if (applied) { box.innerHTML = `<div class="loy ok">${ic("gift")}<span><b>مكافأة الولاء مطبّقة</b> — ${loyRewardTxt(c)}</span><button class="btn ghost sm" id="loyx">إلغاء</button></div>`; bindX(); return; }
     const tot = total(), earn = !r.cache && loyEarns(r, tot, S.cart.type), deferred = S.cart.loyDefer?.phone === d;
@@ -876,7 +891,7 @@ function loyBind(method, opt = {}) {
     } else if (earn && k.stamps === k.every - 1 && S.cart.loyTold !== d) loyDoneShow(k, c, () => { S.cart.loyTold = d; });
   };
   const bindX = () => { const x = $("#loyx"); if (x) x.onclick = () => { S.cart.phone = normPhone(inp.value.trim()); S.cart.name = ($(nmSel)?.value || "").trim(); S.cart.discount = null; drawCart(); redraw(); }; };
-  inp.addEventListener("input", () => { clearTimeout(tmr); tmr = setTimeout(show, 350); });
+  inp.addEventListener("input", () => { clearTimeout(tmr); tmr = setTimeout(show, /^05\d{8}$/.test(normPhone(inp.value.trim())) ? 0 : 350); });
   show();
 }
 /* مربع الولاء عند استلام طلب محفوظ «بانتظار الدفع» (اتصال أو مندوب): أختام العميل من الجوال المسجّل على الطلب،
@@ -907,6 +922,7 @@ function loyOpenBind(method, ord, redraw, back) {
     let r; try { r = await loyFetch(d); } catch (e) { if ($("#ploy") === box) { LG = null; box.innerHTML = `<div class="loy hint">${ic("star")}تعذّر التحقق من الأختام الآن</div>`; } return; }
     if ($("#ploy") !== box) return;
     LG = null;
+    if (r.slow) { box.innerHTML = loySlowBox(); r.late.then(() => { if ($("#ploy") === box) loyOpenBind(method, ord, redraw, back); }, () => {}); return; }
     const k = loyCalc(r.L.filter(o => o.id !== ord.id), c, S.device.test), deferred = !!ord.loyDefer, earn = !r.cache && loyEarns(r, +ord.total || 0, PTT || ord.type);
     box.innerHTML = `<div class="loy">${ic("star")}<span><b class="num">${k.stamps}</b> من <span class="num">${k.every}</span> أختام ${loyDots(k.stamps, k.every)}
       <small>${r.cache ? "بدون إنترنت: الرقم غير مؤكد" : ""}</small></span></div>
@@ -967,14 +983,39 @@ function custBind(inpSel, boxSel, nameSel) {
     const d = normPhone(inp.value.trim()), my = ++tok;
     if (!/^05\d{8}$/.test(d)) { box.innerHTML = ""; return; }
     box.innerHTML = `<div class="cus hint">${ic("person")}<span>جارٍ جلب سجل العميل…</span></div>`;
-    let r; try { r = await loyFetch(d); } catch (e) { if (my === tok) box.innerHTML = `<div class="cus hint">${ic("person")}<span>تعذّر جلب سجل العميل الآن</span></div>`; return; }
-    if (my !== tok) return;
+    /* the history never blocks payment, so it waits for the full answer (sharing the loyalty box's query) */
+    let r; try { r = await loyFetch(d, 30e3); } catch (e) { if (my === tok) box.innerHTML = `<div class="cus hint">${ic("person")}<span>تعذّر جلب سجل العميل الآن</span></div>`; return; }
+    if (my !== tok || !box.isConnected) return;
+    if (r.slow) { box.innerHTML = `<div class="cus hint">${ic("person")}<span>تعذّر جلب سجل العميل الآن</span></div>`; return; }
     box.innerHTML = custHtml(r);
     const nm = nameSel && $(nameSel), known = custSum(r.L).name;
     if (nm && !nm.value.trim() && known) { nm.value = known; if (nameSel === "#pnm") S.cart.name = known; }
   };
-  inp.addEventListener("input", () => { clearTimeout(tmr); tmr = setTimeout(show, 350); });
+  inp.addEventListener("input", () => { clearTimeout(tmr); tmr = setTimeout(show, /^05\d{8}$/.test(normPhone(inp.value.trim())) ? 0 : 350); });
   show();
+}
+/* ---------- حظر الرقم: عميل أُلغي له طلب سابق لأنه لم يحضر (أو رفض الاستلام) لا يُقبل منه طلب بدون دفع
+   (اتصال يُرسل للمطبخ، أو توصيل بالمندوب) إلا باستثناء برمز المدير، ويُحفظ الاستثناء على الطلب (noShowOk) وفي سجل الموافقات.
+   الطلب المدفوع حالاً لا يُحظر: يظهر للكاشير تنبيه السجل فقط. place(x): يحفظ الطلب، back(): رجوع بدون حفظ */
+const NOSHOW_BLOCK = 1;
+async function noShowGate(ph, place, back) {
+  if (!/^05\d{8}$/.test(ph)) return place();
+  let r; try { r = await loyFetch(ph, 3000); } catch { r = { L: loyLocal(ph, []), cache: true }; }
+  const ns = custSum(r.L).noshow;
+  if (ns.length < NOSHOW_BLOCK) return place();
+  if (!$("#ov")) return back();
+  $("#nsgate")?.remove();
+  const el = document.createElement("div"); el.className = "loygate lg-block"; el.id = "nsgate"; const last = ns[0];
+  el.innerHTML = `<div class="lg-card" role="alertdialog" aria-modal="true"><div class="lg-ic">${ic("close")}</div>
+    <h3>⛔ رقم محظور — لا يُرسل طلبه قبل الدفع</h3>
+    <div class="lg-amt num">${esc(ph)}</div>
+    <p>${ns.length === 1 ? "هذا العميل طلب من قبل ولم يحضر لاستلام طلبه" : `هذا العميل لم يحضر لاستلام <span class="num">${ns.length}</span> طلبات`} — آخرها <span class="num">${dmy(last.day || "")}</span>${last.void?.reason ? ` (${esc(last.void.reason)})` : ""}.</p>
+    <p class="lg-prev">اطلب منه الحضور للشاحنة والدفع أولاً، ثم سجّل طلبه مدفوعاً.</p>
+    <div class="lg-b"><button class="btn lg-def" id="nsback">رجوع</button><button class="btn lg-def" id="nsmgr">استثناء برمز المدير</button></div></div>`;
+  $("#ov").append(el);
+  $("#nsback").onclick = () => { el.remove(); back(); };
+  $("#nsmgr").onclick = () => askManager(`طلب بدون دفع لرقم لم يحضر سابقاً: ${ph}`,
+    () => place({ noShowOk: { via: S.mgrOk?.via || "", approval: S.mgrOk?.id || "", at: Date.now(), count: ns.length } }));
 }
 function openPay(method, ord) {
   if (!ord && S.cart.edit) { const e = saveEdit(true); return e ? openPay(method, e) : undefined; }
@@ -1189,14 +1230,18 @@ function sendDelivery() {
   setTimeout(() => $("#ddr")?.focus(), 60);
   $("#dok").onclick = () => { const pv = $("#dph").value.trim(), ph = pv ? normPhone(pv) : "";
     if (pv && !/^05\d{8}$/.test(ph)) { toast("رقم الجوال غير صحيح — صحّحه أو امسحه", true); $("#dph").focus(); return; }
-    const dr = normDriver($("#ddr").value);
+    if ($("#dok").disabled) return;
+    const dr = normDriver($("#ddr").value), nm = $("#dnm").value.trim();
     $("#dok").disabled = true;
-    if (dr) ls.set("drivers", [dr, ...drivers.filter(x => x !== dr)].slice(0, 8));
-    const o = buildOrder({ status: "open", type: "delivery", via: "delivery", sentAt: Date.now(), ...(ph ? { phone: ph } : {}), ...($("#dnm").value.trim() ? { name: $("#dnm").value.trim().slice(0, 40) } : {}), ...(dr ? { driver: dr } : {}) });
-    fire(ordSet(o), "الطلب");
-    keepLocal(o); resetCart(); closeModal(); drawTop();
-    toast(`الطلب ${o.no ?? ""} مع المندوب — بانتظار الدفع`);
-    autoPrint(o, { receipt: true, kitchen: true });
+    const place = (x = {}) => {
+      if (dr) ls.set("drivers", [dr, ...drivers.filter(y => y !== dr)].slice(0, 8));
+      const o = buildOrder({ status: "open", type: "delivery", via: "delivery", sentAt: Date.now(), ...(ph ? { phone: ph } : {}), ...(nm ? { name: nm.slice(0, 40) } : {}), ...(dr ? { driver: dr } : {}), ...x });
+      fire(ordSet(o), "الطلب");
+      keepLocal(o); resetCart(); closeModal(); drawTop();
+      toast(`الطلب ${o.no ?? ""} مع المندوب — بانتظار الدفع`);
+      autoPrint(o, { receipt: true, kitchen: true });
+    };
+    noShowGate(ph, place, () => { const b = $("#dok"); if (b) b.disabled = false; });
   };
 }
 const normDriver = v => String(v || "").replace(/\s+/g, " ").trim().slice(0, 30);
@@ -1214,15 +1259,20 @@ function sendKitchen() {
   bindTypeBar(); custBind("#kph", "#kcus", "#knm"); setTimeout(() => $("#kph")?.focus(), 60);
   /* مكافأة الولاء تظهر هنا أيضاً: العميل الحاضر الذي يُرسل طلبه للمطبخ قبل الدفع */
   if (loyCfg().on) loyBind("cash", { inp: "#kph", nm: "#knm", redraw: sendKitchen });
-  const go = () => { const ph = normPhone($("#kph").value);
+  const go = () => { if ($("#kok").disabled) return; const ph = normPhone($("#kph").value);
     if (!/^05\d{8}$/.test(ph)) { toast("اكتب رقم جوال صحيح يبدأ بـ 05 (10 أرقام)", true); $("#kph").focus(); return; }
     if (loyGateBlock()) return;
     $("#kok").disabled = true;
-    const o = buildOrder({ status: "open", phone: ph, name: $("#knm").value.trim(), via: "phone", sentAt: Date.now(), ...(S.cart.loyDefer?.phone === ph && !isLoyDisc(S.cart.discount) ? { loyDefer: S.cart.loyDefer } : {}) });
-    fire(ordSet(o), "الطلب");
-    keepLocal(o); resetCart(); closeModal();
-    toast(`أُرسل الطلب ${(o.no ?? "")} للمطبخ — بانتظار الدفع`);
-    if (S.device.autoPrint) printJob(o, { kitchen: true });
+    /* the form's values are taken now: a manager's exception replaces this window before the order is saved */
+    const nm = $("#knm").value.trim(), defer = S.cart.loyDefer?.phone === ph && !isLoyDisc(S.cart.discount) ? { loyDefer: S.cart.loyDefer } : {};
+    const place = (x = {}) => {
+      const o = buildOrder({ status: "open", phone: ph, name: nm, via: "phone", sentAt: Date.now(), ...defer, ...x });
+      fire(ordSet(o), "الطلب");
+      keepLocal(o); resetCart(); closeModal(); drawTop();
+      toast(`أُرسل الطلب ${(o.no ?? "")} للمطبخ — بانتظار الدفع`);
+      if (S.device.autoPrint) printJob(o, { kitchen: true });
+    };
+    noShowGate(ph, place, () => { const b = $("#kok"); if (b) b.disabled = false; });
   };
   $("#kok").onclick = go; $("#kph").onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); $("#knm").focus(); } }; $("#knm").onkeydown = e => { if (e.key === "Enter") go(); };
 }

@@ -580,3 +580,11 @@ details.cus[open] summary em{background:#EFF6FF}
 /* السيخ اليومي */
 .tbtn.sk .tl{display:inline;white-space:nowrap}
 .btn.ghost.danger{color:#B91C1C;border-color:#FECACA}
+/* حظر الرقم: عميل لم يحضر لاستلام طلب سابق — تنبيه أحمر */
+.lg-block .lg-card{background:#FEF2F2;border-color:#DC2626}
+.lg-block .lg-ic{background:#DC2626}
+.lg-block .lg-card h3{color:#991B1B}
+.lg-block .lg-amt{background:#DC2626;direction:ltr}
+.lg-block .lg-card p{color:#7F1D1D}
+.lg-block .lg-prev{background:#FEE2E2;color:#991B1B}
+.lg-block .lg-b{grid-template-columns:1fr 1.3fr}
