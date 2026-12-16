@@ -449,3 +449,4 @@ a.cx-ni{text-decoration:none;box-sizing:border-box}
 .sk2-chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}.sk2-chips span{font-size:12.5px;background:#F4F4F6;border-radius:999px;padding:4px 10px;color:var(--ink2)}
 #skh .cx-t td,#skh .cx-t th{padding-inline:10px}
 @media (max-width:560px){.sk2-big b{font-size:22px}.sk2-kinds,.sk2-live,.sk2-days{grid-template-columns:1fr}}
+.sk2-kv small,.sk2-big small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}

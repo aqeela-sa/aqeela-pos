@@ -1484,8 +1484,8 @@ PAGES.skewer = async () => {
       <div class="sk2-cmp"><div><span>الفعلي</span><div class="sk2-hb"><i style="width:${x.cons / mx * 100}%;background:${KC[t]}"></i></div><b class="num">${k1(x.cons)}</b></div>
         <div><span>الوصفة</span><div class="sk2-hb"><i style="width:${x.theo / mx * 100}%;background:#A1A1AA"></i></div><b class="num">${k1(x.theo)}</b></div>
         <p class="sk2-why ${ds.c}">${Math.abs(x.diff) < .05 ? "ما خرج من السيخ يطابق الأصناف المباعة ✓" : x.diff < 0 ? `خرج <b class="num">${k1(-x.diff)}</b> كجم أكثر مما تبرّره الأصناف المباعة` : `خرج <b class="num">${k1(x.diff)}</b> كجم أقل مما تقوله الوصفة`}</p></div>
-      <div class="sk2-kv"><div><span>المشكوك</span><b class="num">${k1(x.loaded)}</b><small>كجم نيّئ</small></div><div><span>المتبقي (تالف)</span><b class="num">${k1(x.left)}</b><small>${x.wastePct != null ? `<span class="num">${nf(x.wastePct, 0)}%</span> من المشكوك` : ""}</small></div>
-        <div><span>الاستهلاك الفعلي</span><b class="num">${k1(x.cons)}</b><small>كجم · متوسط <span class="num">${k1(x.avg)}</span> يومياً</small></div><div><span>حسب الوصفة</span><b class="num">${k1(x.theo)}</b><small>كجم نيّئ (هالك <span class="num">${ni(c.loss[t])}%</span>)</small></div></div>` : `<p class="cx-hint">لا توجد وردية مقفلة سُجّل فيها ${SK_T[t]} في هذه الفترة.</p>`}</div>`; };
+      <div class="sk2-kv"><div><span>المشكوك</span><b class="num">${k1(x.loaded)}</b><small>كجم</small></div><div><span>المتبقي (تالف)</span><b class="num">${k1(x.left)}</b><small>${x.wastePct != null ? `${nf(x.wastePct, 0)}% من المشكوك` : "كجم"}</small></div>
+        <div><span>الاستهلاك الفعلي</span><b class="num">${k1(x.cons)}</b><small>${x.n > 1 ? `متوسط اليوم ${k1(x.avg)} كجم` : "كجم"}</small></div><div><span>حسب الوصفة</span><b class="num">${k1(x.theo)}</b><small>كجم · هالك ${ni(c.loss[t])}%</small></div></div>` : `<p class="cx-hint">لا توجد وردية مقفلة سُجّل فيها ${SK_T[t]} في هذه الفترة.</p>`}</div>`; };
 
   /* ---------- 3) smart notes ---------- */
   const notes = [];
