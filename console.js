@@ -1509,7 +1509,7 @@ PAGES.skewer = async () => {
   if (miss.length) notes.push(["warn", `<span class="num">${ni(miss.length)}</span> ${miss.length === 1 ? "يوم" : "أيام"} بدون تسجيل المتبقي عند التقفيل (${miss.map(r => dLab(r.day)).join("، ")}) — لا يُحسب لها الاستهلاك الفعلي.`]);
 
   /* ---------- 4) the days: chart + table for the kind chosen ---------- */
-  const T = st.skT, RR = [...rows].reverse(), D = done(T);
+  const RR = [...rows].reverse(), KO = ["chicken", "meat"];
   EXP = [];
   const dayBlock = r => `<div class="sk2-days">${SK_KEYS.map(t => { const s = r[t];
     return `<div class="cx-card sk2-dc"><div class="sk2-lh"><span class="sk2-em">${EM[t]}</span><b>${SK_T[t]}</b>${r.test ? `<span class="cx-tag test">تجريبي</span>` : ""}<span class="cx-sp"></span>${dTag(s.diff, s.pct)}</div>
@@ -1521,9 +1521,9 @@ PAGES.skewer = async () => {
       <div class="sk2-kv"><div><span>الاستهلاك الفعلي</span><b class="num">${k1(s.consumed)}</b><small>${s.consumed != null && s.loaded ? nf(s.consumed / s.loaded * 100, 0) + "% من المشكوك" : "كجم"}</small></div><div><span>حسب الوصفة</span><b class="num">${k1(s.theo)}</b><small>${s.consumed ? nf(s.theo / s.consumed * 100, 0) + "% من الفعلي · " : ""}${ni(s.units)} صنف</small></div>
         <div><span>المبيعات</span><b class="num">${nf(s.v, 0)}</b><small>ر.س</small></div><div><span>قيمة الكيلو</span><b class="num">${s.perKg ? nf(s.perKg, 0) : "—"}</b><small>ر.س${s.gainKg != null ? ` · ربح ${nf(s.gainKg, 0)}` : ""}</small></div>
         ${s.cost != null && s.price ? `<div><span>التكلفة</span><b class="num">${nf(s.cost, 0)}</b><small>ر.س${s.costPct != null ? ` · ${nf(s.costPct, 1)}% من المبيعات` : ""}</small></div><div><span>${s.diff != null && s.diff < -.05 ? "قيمة العجز" : "قيمة التالف"}</span><b class="num" style="color:${(s.diff != null && s.diff < -.05) || s.wasteV > 0 ? "#C2261F" : "inherit"}">${nf(s.diff != null && s.diff < -.05 ? -s.diffV : s.wasteV || 0, 0)}</b><small>ر.س</small></div>` : ""}</div></div>`; }).join("")}</div>`;
-  const chartH = D.length >= 2 ? `<div class="cx-card" style="margin-bottom:14px"><div class="cx-ch"><h3>${EM[T]} ${SK_T[T]}: الفعلي مقابل الوصفة (كجم نيّئ)</h3></div>
+  const chartH = T => { const D = done(T); return D.length >= 2 ? `<div class="cx-card" style="margin-bottom:14px"><div class="cx-ch"><h3>${EM[T]} ${SK_T[T]}: الفعلي مقابل الوصفة (كجم نيّئ)</h3></div>
       ${chart({ kind: "line", labels: D.map(r => dLab(r.day)), series: [{ name: "الفعلي", color: KC[T], values: D.map(r => r[T].consumed) }, { name: "الوصفة", color: "#A1A1AA", dash: 1, values: D.map(r => r[T].theo) }] }, 210)}
-      <div class="cx-leg" style="justify-content:flex-start"><span><i style="background:${KC[T]}"></i>الفعلي</span><span><i style="background:#A1A1AA"></i>الوصفة</span></div></div>` : "";
+      <div class="cx-leg" style="justify-content:flex-start"><span><i style="background:${KC[T]}"></i>الفعلي</span><span><i style="background:#A1A1AA"></i>الوصفة</span></div></div>` : ""; };
 
   $("#skb").innerHTML = `
     ${st.skNow ? `<div class="cx-note">محسوبة <b>بالوصفة الحالية</b> (هالك اللحم <span class="num">${ni(c.loss.meat)}%</span> · الدجاج <span class="num">${ni(c.loss.chicken)}%</span>) لكل الأيام، وليس بالوصفة التي كانت عند تقفيل كل يوم.</div>` : ""}
@@ -1531,13 +1531,12 @@ PAGES.skewer = async () => {
       <div class="sk2-kinds">${SK_KEYS.map(kindCard).join("")}</div></section>
     ${notes.length ? `<section class="sk2-sec"><div class="sk2-sh"><h2>ملاحظات ذكية</h2></div><div class="cx-card sk2-notes">${notes.map(([k, h]) => `<div class="sk2-n ${k}">${h}</div>`).join("")}</div></section>` : ""}
     ${one ? (RR.length ? `<section class="sk2-sec"><div class="sk2-sh"><h2>تفاصيل اليوم</h2></div>${RR.map(dayBlock).join("")}</section>` : "") : `
-    <section class="sk2-sec"><div class="sk2-sh sk2-shr"><h2>الأيام</h2><div class="cx-seg">${SK_KEYS.map(t => `<button data-skt2="${t}" class="${t === T ? "on" : ""}">${EM[t]} ${SK_T[t]}</button>`).join("")}</div></div>
-      ${chartH}<div class="cx-tcard"><div id="skh"></div></div><p class="cx-hint" style="margin:8px 2px 0">اضغط على أي يوم لعرض تفاصيله.</p></section>`}
+    <section class="sk2-sec"><div class="sk2-sh"><h2>الأيام</h2><p>اضغط على أي يوم لعرض تفاصيله.</p></div>
+      ${KO.map(T => `<h3 class="sk2-th">${EM[T]} ${SK_T[T]}</h3>${chartH(T)}<div class="cx-tcard" style="margin-bottom:16px"><div id="skh-${T}"></div></div>`).join("")}</section>`}
     ${!rows.length ? emptyBox(one ? "لا توجد وردية مقفلة سُجّل فيها السيخ في هذا اليوم." : "لا توجد أيام مقفلة سُجّل فيها السيخ في هذه الفترة.") : ""}`;
-  $$("[data-skt2]").forEach(b => b.onclick = () => { st.skT = b.dataset.skt2; save(); PAGES.skewer(); });
-  if (!one && rows.length) {
+  if (!one && rows.length) KO.forEach(T => {
     const x = S[T];
-    table("#skh", "skewer" + T, [
+    table("#skh-" + T, "skewer" + T, [
       { k: "day", t: "اليوم", f: r => `<b>${dLab(r.day)}</b> <small class="cx-hint">${dayN(r.day)}</small>${r.test ? ` <span class="cx-tag test">تجريبي</span>` : ""}`, x: r => r.day },
       { k: "l", t: "المشكوك", num: 1, sv: r => r[T].loaded, f: r => `<span class="num">${k1(r[T].loaded)}</span>${r[T].adds.length ? ` <small class="cx-hint">(+<span class="num">${ni(r[T].adds.length)}</span>)</small>` : ""}`, x: r => r[T].loaded },
       { k: "w", t: "المتبقي", num: 1, sv: r => r[T].left ?? -1, f: r => r[T].left == null ? `<span class="cx-tag warn">لم يُسجَّل</span>` : `<span class="num">${k1(r[T].left)}</span>${r[T].loaded ? ` <small class="cx-hint">${nf(r[T].left / r[T].loaded * 100, 0)}%</small>` : ""}`, x: r => r[T].left },
@@ -1549,7 +1548,7 @@ PAGES.skewer = async () => {
       { k: "cp", t: "التكلفة", num: 1, sv: r => r[T].costPct ?? -1, f: r => r[T].cost != null && r[T].price ? `<span class="num">${nf(r[T].cost, 0)}</span> <small class="cx-hint">${r[T].costPct != null ? nf(r[T].costPct, 0) + "%" : ""}</small>` : "—", x: r => r[T].cost }],
       RR, { sort: "day", pageSize: 40, title: `السيخ اليومي — ${SK_T[T]}`, onRow: r => { st.a = st.b = r.day; PAGES.skewer(); },
         foot: { day: `<b>المجموع</b>`, l: `<b class="num">${k1(x.loaded)}</b>`, w: `<b class="num">${k1(x.left)}</b>`, c: `<b class="num">${k1(x.cons)}</b>`, r: `<b class="num">${k1(x.theo)}</b>`, d: x.n ? dTag(x.diff, x.pct) : "—", v: `<b class="num">${nf(x.v, 0)}</b>`, k: x.perKg ? `<b class="num">${nf(x.perKg, 0)}</b>` : "—", cp: x.cost ? `<b class="num">${nf(x.cost, 0)}</b> <small class="cx-hint">${x.costPct != null ? nf(x.costPct, 0) + "%" : ""}</small>` : "—" } });
-  }
+  });
   drawCharts();
 };
 
