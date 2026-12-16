@@ -1514,7 +1514,7 @@ PAGES.skewer = async () => {
         ${s.adds.map(a => `<li><i>➕</i><div><b>سيخ إضافي: <span class="num">${k1(a.kg)}</span> كجم</b><small><span class="tm">${tm(a.at)}</span> ${esc(a.by || "")}</small></div></li>`).join("")}
         ${s.last ? `<li><i>🧾</i><div><b>آخر طلب ${SK_T[t]}</b><small><span class="tm">${tm(s.last)}</span>${closeGap(r, t) ? ` — قبل التقفيل بـ ${hrs(closeGap(r, t))}` : ""}</small></div></li>` : ""}
         <li><i>🗑️</i><div><b>المتبقي عند التقفيل: ${s.left == null ? "لم يُسجَّل" : `<span class="num">${k1(s.left)}</span> كجم`}</b><small>${r.closedAt ? `<span class="tm">${tm(r.closedAt)}</span>` : ""} ${esc(r.leftBy || "")}</small></div></li></ol>
-      <div class="sk2-kv"><div><span>الاستهلاك الفعلي</span><b class="num">${k1(s.consumed)}</b><small>كجم</small></div><div><span>حسب الوصفة</span><b class="num">${k1(s.theo)}</b><small><span class="num">${ni(s.units)}</span> صنف</small></div>
+      <div class="sk2-kv"><div><span>الاستهلاك الفعلي</span><b class="num">${k1(s.consumed)}</b><small>كجم</small></div><div><span>حسب الوصفة</span><b class="num">${k1(s.theo)}</b><small>${ni(s.units)} صنف</small></div>
         <div><span>المبيعات</span><b class="num">${nf(s.v, 0)}</b><small>ر.س</small></div><div><span>قيمة الكيلو</span><b class="num">${s.perKg ? nf(s.perKg, 0) : "—"}</b><small>ر.س</small></div></div></div>`; }).join("")}</div>`;
   const chartH = D.length >= 2 ? `<div class="cx-card" style="margin-bottom:14px"><div class="cx-ch"><h3>${EM[T]} ${SK_T[T]}: الفعلي مقابل الوصفة (كجم نيّئ)</h3></div>
       ${chart({ kind: "line", labels: D.map(r => dLab(r.day)), series: [{ name: "الفعلي", color: KC[T], values: D.map(r => r[T].consumed) }, { name: "الوصفة", color: "#A1A1AA", dash: 1, values: D.map(r => r[T].theo) }] }, 210)}
