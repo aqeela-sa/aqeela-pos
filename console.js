@@ -1485,15 +1485,15 @@ PAGES.skewer = async () => {
       <div class="cx-st"><span>الفرق عن الوصفة</span><b class="num" style="color:${tdf < -.05 ? "#C2261F" : tdf > .05 ? "#B45309" : "#15803D"}" dir="ltr">${tdf > 0 ? "+" : tdf < 0 ? "−" : ""}${nf(Math.abs(tdf), 1)}</b><small>كجم · ${tdf < -.05 ? "عجز" : tdf > .05 ? "أقل من الوصفة" : "مطابق"}</small></div></div>` : ""}
     <p class="cx-hint" style="margin:0 0 10px">الفعلي = المشكوك − المتبقي (نيّئ). الوصفة = الأصناف المباعة × جراماتها محوّلة إلى نيّئ بنسبة الهالك. <b>الفرق سالب (أحمر) = عجز</b>: خرج أكثر مما تبرّره الأصناف المباعة. قيمة الكيلو = مبيعات الأصناف ÷ الكيلوات النيّئة المستهلكة فعلاً.</p>`;
   table("#skh", "skewer" + T, [
-    { k: "day", t: "اليوم", f: r => `<b>${dLab(r.day)}</b>${r.test ? ` <span class="cx-tag test">تجريبي</span>` : ""}<br><small class="cx-hint">الشك: ${esc(r.by || "—")}${r.leftBy ? ` · المتبقي: ${esc(r.leftBy)}` : ""}</small>`, x: r => r.day },
-    { k: "l", t: "المشكوك", num: 1, sv: r => r[T].loaded, f: r => `<span class="num">${nf(r[T].loaded, 1)}</span>${r[T].adds.length ? `<br><small class="cx-hint">عند الفتح <span class="num">${nf(r[T].open, 1)}</span> + مضاف</small>` : ""}`, x: r => r[T].loaded },
+    { k: "day", t: "اليوم", f: r => `<b>${dLab(r.day)}</b>${r.test ? ` <span class="cx-tag test">تجريبي</span>` : ""}<br><small class="cx-hint">الشك: ${esc(r.by || "—")}${r.leftBy ? ` · المتبقي: ${esc(r.leftBy)}` : ""}${r[T].last ? `<br>آخر طلب <span class="tm">${tm(r[T].last)}</span>${closeGap(r, T) ? ` — قبل التقفيل بـ ${hrs(closeGap(r, T))}` : ""}` : ""}</small>`, x: r => r.day },
+    { k: "l", t: "المشكوك", num: 1, sv: r => r[T].loaded, f: r => `<span class="num">${nf(r[T].loaded, 1)}</span>${r[T].adds.length ? `<br><small class="cx-hint"><span class="num">${nf(r[T].open, 1)}</span> + <span class="num">${nf(r2(r[T].loaded - r[T].open), 1)}</span></small>` : ""}`, x: r => r[T].loaded },
     { k: "w", t: "المتبقي", num: 1, sv: r => r[T].left ?? -1, f: r => r[T].left == null ? "—" : `<span class="num">${nf(r[T].left, 1)}</span>`, x: r => r[T].left },
     { k: "c", t: "الفعلي", num: 1, sv: r => r[T].consumed ?? -1, f: r => r[T].consumed == null ? "—" : `<b class="num">${nf(r[T].consumed, 1)}</b>`, x: r => r[T].consumed },
     { k: "r", t: "الوصفة", num: 1, sv: r => r[T].theo, f: r => `<span class="num">${nf(r[T].theo, 1)}</span>`, x: r => r[T].theo },
     { k: "d", t: "الفرق", num: 1, sv: r => r[T].diff ?? 0, f: r => diffTag(r[T]), x: r => r[T].diff },
     { k: "v", t: "المبيعات", num: 1, sv: r => r[T].v, f: r => `<span class="num">${nf(r[T].v)}</span>`, x: r => r[T].v },
     { k: "k", t: "قيمة الكيلو", num: 1, sv: r => r[T].perKg ?? -1, f: r => perKg(r[T].perKg), x: r => r[T].perKg },
-    { k: "o", t: "آخر طلب", f: r => r[T].last ? `<span class="tm">${tm(r[T].last)}</span>${closeGap(r, T) ? `<br><small class="cx-hint">قبل التقفيل بـ ${hrs(closeGap(r, T))}</small>` : ""}` : "—", x: r => r[T].last ? tm(r[T].last) : "" }],
+    { k: "o", t: "آخر طلب", cls: "sk-hide", f: () => "", x: r => r[T].last ? tm(r[T].last) : "" }],
     R, { sort: "day", pageSize: 40, title: `السيخ اليومي — ${SK_T[T]}`, empty: one ? "لا توجد وردية مقفلة سُجّل فيها السيخ في هذا اليوم." : "لا توجد أيام مقفلة سُجّل فيها السيخ في هذه الفترة.",
       foot: rows.length > 1 ? { day: `<b>المجموع (<span class="num">${ni(rows.length)}</span>)</b>`, l: `<b class="num">${nf(r2(rows.reduce((s, r) => s + r[T].loaded, 0)), 1)}</b>`, w: `<b class="num">${nf(r2(rows.reduce((s, r) => s + (r[T].left || 0), 0)), 1)}</b>`,
         c: `<b class="num">${nf(tc, 1)}</b>`, r: `<b class="num">${nf(tth, 1)}</b>`, d: D.length ? diffTag({ diff: tdf, pct: tc ? r2(tdf / tc * 100) : null }) : "—", v: `<b class="num">${nf(tv)}</b>`, k: perKg(tpk == null ? null : r2(tpk)) } : null });
