@@ -8,7 +8,7 @@ import { loyCalc as loyCalcCore, LOY_EXP_DAYS } from "./loycalc.js?v=3";
 import { SK_T, SK_KEYS, skCfg, skLoaded } from "./skewer.js?v=4";
 import { perfTap, perfWait, perfBoot, perfSummary, perfDirty, perfReset } from "./perf.js?v=1";
 
-const VERSION = "2.33.0";
+const VERSION = "2.33.1";
 /* the screen language (per device): Arabic or English; the receipt and kitchen ticket stay Arabic */
 const isEn = () => !!(window.aqLang && window.aqLang() === "en");
 const langLink = id => `<button type="button" class="link" id="${id}" data-noi18n style="color:var(--mut);font-size:14px">${isEn() ? "العربية" : "English"}</button>`;
@@ -2294,6 +2294,7 @@ async function admStock() {
   let L = [];
   try { L = (await days.range(from < addDays(bizDay(), -7) ? from : addDays(bizDay(), -7), addDays(bizDay(), 1))).orders.filter(o => !o.test && (o.status !== "void" || o.void?.unpaid)); }
   catch (e) { A.innerHTML = `<div class="err">تعذّر تحميل الطلبات: ${esc(e.code || e.message)}</div>`; return; }
+  if (!A.isConnected) return;   /* the manager moved to another page while the orders were loading */
   const use = (k, t0) => L.filter(o => o.ts >= t0).reduce((s, o) => s + (o.pack || packOf(o.lines))[k], 0);
   const wk = Date.now() - 7 * 864e5, row = (k, label, unit) => {
     const c = st[k], rec = (st.receipts || []).filter(r => r.kind === k && c && r.at >= c.at).reduce((s, r) => s + r.qty, 0);
