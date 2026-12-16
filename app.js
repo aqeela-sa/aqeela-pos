@@ -8,7 +8,7 @@ import { loyCalc as loyCalcCore, LOY_EXP_DAYS } from "./loycalc.js?v=3";
 import { SK_T, SK_KEYS, skCfg, skLoaded } from "./skewer.js?v=4";
 import { perfTap, perfWait, perfBoot, perfSummary, perfDirty, perfReset } from "./perf.js?v=2";
 
-const VERSION = "2.34.0";
+const VERSION = "2.34.1";
 /* the screen language (per device): Arabic or English; the receipt and kitchen ticket stay Arabic */
 const isEn = () => !!(window.aqLang && window.aqLang() === "en");
 const langLink = id => `<button type="button" class="link" id="${id}" data-noi18n style="color:var(--mut);font-size:14px">${isEn() ? "العربية" : "English"}</button>`;
@@ -998,9 +998,11 @@ function custBind(inpSel, boxSel, nameSel) {
    (اتصال يُرسل للمطبخ، أو توصيل بالمندوب) إلا باستثناء برمز المدير، ويُحفظ الاستثناء على الطلب (noShowOk) وفي سجل الموافقات.
    الطلب المدفوع حالاً لا يُحظر: يظهر للكاشير تنبيه السجل فقط. place(x): يحفظ الطلب، back(): رجوع بدون حفظ */
 const NOSHOW_BLOCK = 1;
-async function noShowGate(ph, place, back) {
+async function noShowGate(ph, place, back, btn) {
   if (!/^05\d{8}$/.test(ph)) return place();
   let r; try { r = await loyFetch(ph, 3000); } catch { r = { L: loyLocal(ph, []), cache: true }; }
+  /* the window was closed (رجوع) while the history was being checked: nothing is saved */
+  if (btn && !btn.isConnected) return;
   const ns = custSum(r.L).noshow;
   if (ns.length < NOSHOW_BLOCK) return place();
   if (!$("#ov")) return back();
@@ -1241,7 +1243,7 @@ function sendDelivery() {
       toast(`الطلب ${o.no ?? ""} مع المندوب — بانتظار الدفع`);
       autoPrint(o, { receipt: true, kitchen: true });
     };
-    noShowGate(ph, place, () => { const b = $("#dok"); if (b) b.disabled = false; });
+    noShowGate(ph, place, () => { const b = $("#dok"); if (b) b.disabled = false; }, $("#dok"));
   };
 }
 const normDriver = v => String(v || "").replace(/\s+/g, " ").trim().slice(0, 30);
@@ -1272,7 +1274,7 @@ function sendKitchen() {
       toast(`أُرسل الطلب ${(o.no ?? "")} للمطبخ — بانتظار الدفع`);
       if (S.device.autoPrint) printJob(o, { kitchen: true });
     };
-    noShowGate(ph, place, () => { const b = $("#kok"); if (b) b.disabled = false; });
+    noShowGate(ph, place, () => { const b = $("#kok"); if (b) b.disabled = false; }, $("#kok"));
   };
   $("#kok").onclick = go; $("#kph").onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); $("#knm").focus(); } }; $("#knm").onkeydown = e => { if (e.key === "Enter") go(); };
 }
