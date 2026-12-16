@@ -3,7 +3,7 @@
    (عام، المطبخ، الكاشيرون)، تقارير بتجميع وترتيب وتصدير، الطلبات بتفاصيلها، الخصومات والإلغاءات، والورديات.
    تُحمَّل عند فتح اللوحة فقط، وتعتمد على دوال الكاشير عبر الكائن A. */
 
-import { SK_T, SK_KEYS, skCfg, skDay } from "./skewer.js?v=2";
+import { SK_T, SK_KEYS, skCfg, skDay, skRawG } from "./skewer.js?v=3";
 import { LOY_EXP_DAYS, LOY_EXP_FROM } from "./loycalc.js?v=3";
 const lyExp = c => c.expDays == null || c.expDays === "" ? LOY_EXP_DAYS : +c.expDays || 0;
 let A, root, ro, st;
@@ -115,7 +115,7 @@ const may = p => !viewer() || (A.S.viewer?.pages || []).includes(p);
 const userName = () => (viewer() ? A.S.viewer?.name : "") || ACC.name || (A.S.user?.email ==="abuabraj@gmail.com" ? "عاطف" : (A.S.cashier?.name || "المدير"));
 function net() { const n = $("#cxnet"); if (!n) return; n.classList.toggle("off", !navigator.onLine); n.querySelector("span").textContent = navigator.onLine ? "متصل" : "بدون إنترنت"; }
 function onHash() { const h = location.hash.match(/^#\/admin\/(\w+)/); if (h && TITLES[h[1]] && h[1] !== st.page) go(h[1], true); }
-const save = () => ls.set("st", { open: st.open, p: st.p, cmp: st.cmp, dtab: st.dtab, grp: st.grp, pgrp: st.pgrp, igrp: st.igrp, chart: st.chart, hrs: st.hrs, flt: { ...st.flt }, page: st.page, dkind: st.dkind, ra: st.ra, rb: st.rb, cmpS: st.cmpS, cmpB: st.cmpB, rby: st.rby, rgrp: st.rgrp, rmet: st.rmet });
+const save = () => ls.set("st", { open: st.open, p: st.p, cmp: st.cmp, dtab: st.dtab, grp: st.grp, pgrp: st.pgrp, igrp: st.igrp, chart: st.chart, hrs: st.hrs, flt: { ...st.flt }, page: st.page, dkind: st.dkind, ra: st.ra, rb: st.rb, cmpS: st.cmpS, cmpB: st.cmpB, rby: st.rby, rgrp: st.rgrp, rmet: st.rmet, skT: st.skT });
 
 function go(page, noPush) {
   if (!may(page)) page = (A.S.viewer?.pages || ["dash"])[0];
@@ -1179,7 +1179,7 @@ PAGES.eod = async () => {
         <h4 style="margin:14px 0 6px">الخصومات: <span class="num">${ni(dsc.length)}</span> طلب · <span class="num">${nf(a.disc)}</span> ر.س</h4>
         ${dsc.length ? mini(["السبب", "المرات", "المبلغ"], why(dsc, o => o.discount.reason).map(([r, n]) => [esc(r), `<span class="num">${n}</span>`, `<span class="num">${nf(dsc.filter(o => (o.discount.reason || "—") === r).reduce((s, o) => s + o.discount.amount, 0))}</span>`])) : none("لا توجد خصومات")}`)}
       ${skc.on ? card("السيخ اليومي", sk.length ? mini(["", "المشكوك", "المتبقي", "الفعلي", "الوصفة", "الفرق"], sk.flatMap(({ x }) => SK_KEYS.map(k => { const s = x[k];
-          return [`<b>${SK_T[k]}</b>`, kg(s.loaded), kg(s.left), kg(s.consumed), kg(s.theo), skTag(s)]; }))) + none("بالكيلوجرام. الفعلي = المشكوك − المتبقي. الوصفة = الأصناف المباعة × جراماتها. الفرق السالب (أحمر) = عجز.") + (sk.some(({ x }) => SK_KEYS.some(k => x[k].left == null)) ? none("المتبقي يُسجَّل عند تقفيل الوردية.") : "") : none("لم يُسجَّل السيخ في هذا اليوم"), "s2") : ""}
+          return [`<b>${SK_T[k]}</b>`, kg(s.loaded), kg(s.left), kg(s.consumed), kg(s.theo), skTag(s)]; }))) + (sk.some(({ x }) => SK_KEYS.some(k => x[k].perKg)) ? none(`قيمة الكيلو المباع: ${sk.flatMap(({ x }) => SK_KEYS.filter(k => x[k].perKg).map(k => `${SK_T[k]} <b class="num">${nf(x[k].perKg, 0)}</b> ر.س`)).join(" · ")}`) : "") + none("بالكيلوجرام النيّئ. الفعلي = المشكوك − المتبقي. الوصفة = الأصناف المباعة × جراماتها (محوّلة إلى نيّئ). الفرق السالب (أحمر) = عجز.") + (sk.some(({ x }) => SK_KEYS.some(k => x[k].left == null)) ? none("المتبقي يُسجَّل عند تقفيل الوردية.") : "") : none("لم يُسجَّل السيخ في هذا اليوم"), "s2") : ""}
       ${card("المبيعات بالساعة", hrs.length ? `${none(`ساعة الذروة: <b>${hrLab(peak)} – ${hrLab((peak + 1) % 24)}</b> · <b class="num">${ni(hm[peak].n)}</b> طلب · <b class="num">${nf(hm[peak].v)}</b> ر.س`)}${chart({ kind: "bar", labels: hrs.map(hrLab), tips: hrs.map(h => `${hrLab(h)} – ${hrLab((h + 1) % 24)}`), sub: hrs.map(h => `${hm[h].n} طلب`), series: [{ color: "#C1121F", values: hrs.map(h => r2(hm[h].v)) }] }, 200)}` : none("لا توجد مبيعات"), "s2")}
       ${card(`مقارنة بـ${pl}`, mini(["", "اليوم", pl, "التغيير"], [
         ["صافي المبيعات", `<b class="num">${nf(a.net)}</b>`, `<span class="num">${nf(p.net)}</span>`, chg(a.net, p.net)],
@@ -1209,7 +1209,7 @@ PAGES.eod = async () => {
     `*مصادر الطلبات*`, ...src.map(x => `${x.l}: ${ni(x.n)} طلب · ${nf(x.v)}`), phoneN ? `منها اتصال: ${ni(phoneN)}` : null, ``,
     `الخصومات: ${nf(a.disc)} (${ni(a.discN)})`, `الإلغاءات: ${nf(a.vT)} (${ni(a.vN)})`, `مجمل الربح: ${nf(a.gp)} · نسبة التكلفة ${nf(a.cpct || 0, 1)}%`,
     top.length ? `` : null, top.length ? `*الأكثر مبيعاً*` : null, ...top.slice(0, 5).map((x, i) => `${i + 1}. ${x.name} — ${ni(x.q)}`),
-    ...(sk.length ? [``, `*السيخ*`, ...sk.flatMap(({ x }) => SK_KEYS.map(k => { const s = x[k]; return `${SK_T[k]}: مشكوك ${nf(s.loaded, 1)} كجم${s.consumed != null ? ` · استهلاك ${nf(s.consumed, 1)} · وصفة ${nf(s.theo, 1)}${s.diff != null && Math.abs(s.diff) >= .05 ? ` · ${s.diff < 0 ? "عجز" : "زيادة"} ${nf(Math.abs(s.diff), 1)}` : " · مطابق"}` : ""}`; }))] : []),
+    ...(sk.length ? [``, `*السيخ*`, ...sk.flatMap(({ x }) => SK_KEYS.map(k => { const s = x[k]; return `${SK_T[k]}: مشكوك ${nf(s.loaded, 1)} كجم${s.perKg ? ` · قيمة الكيلو ${nf(s.perKg, 0)} ر.س` : ""}${s.consumed != null ? ` · استهلاك ${nf(s.consumed, 1)} · وصفة ${nf(s.theo, 1)}${s.diff != null && Math.abs(s.diff) >= .05 ? ` · ${s.diff < 0 ? "عجز" : "زيادة"} ${nf(Math.abs(s.diff), 1)}` : " · مطابق"}` : ""}`; }))] : []),
     hrs.length ? `` : null, hrs.length ? `ساعة الذروة: ${hrLab(peak)} (${ni(hm[peak].n)} طلب)` : null];
   EOD = { d, wa: W.filter(x => x !== null).join("\n").replace(/\n{3,}/g, "\n\n") };
 };
@@ -1372,35 +1372,52 @@ PAGES.customers = async () => {
 PAGES.skewer = async () => {
   const c = skCfg(A.S.config?.skewer), items = (A.S.menu || []).filter(m => m.active !== false).sort((a, b) => (a.sort ?? 0) - (b.sort ?? 0));
   const optT = (id) => { const t = c.items[id]?.t || ""; return `<option value="" ${!t ? "selected" : ""}>—</option>${SK_KEYS.map(k => `<option value="${k}" ${t === k ? "selected" : ""}>${SK_T[k]}</option>`).join("")}`; };
+  /* the recipe is written as grams after grilling; a recipe saved before as raw grams is shown converted (raw × (1 − loss)) */
+  const r5 = v => Math.round(v / 5) * 5, cookG = (t, g) => !(+g > 0) ? "" : c.cooked ? +g : r5(+g * (1 - (+c.loss[t] || 0) / 100));
+  const kgT = t => st.skT === t;
+  if (!SK_KEYS.includes(st.skT)) st.skT = "chicken";
   /* the days shown: the date filter shared by the console (today, yesterday, this week, …, or any day or range); first visit: the last 7 days */
   if (st.a === st.b && st.a === A.bizDay() && !PAGES.skewer.init) { st.a = A.addDays(st.b, -6); PAGES.skewer.init = 1; }
   const [rb, rbind] = rangeBtn(PAGES.skewer);
   page(`<div id="skn">${loadingTable()}</div>
-    <div class="cx-ctl" style="margin-top:18px">${rb}<span class="cx-sp"></span><button class="cx-sw ${st.flt.test ? "on" : ""}" id="skx" type="button"><i></i>إظهار التجريبي</button></div>
+    <div class="cx-ctl" style="margin-top:18px">${rb}<div class="cx-seg">${SK_KEYS.map(t => `<button data-skt2="${t}" class="${kgT(t) ? "on" : ""}">${SK_T[t]}</button>`).join("")}</div><span class="cx-sp"></span><button class="cx-sw ${st.flt.test ? "on" : ""}" id="skx" type="button"><i></i>إظهار التجريبي</button></div>
     <div id="skhh"></div><div id="skh">${loadingTable()}</div>
     <div class="cx-card" id="sklk" style="margin-top:16px;display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px;padding:14px 18px">
-      <div style="flex:1;min-width:220px"><b>🔒 الإعداد والوصفة — مقفل</b><br><small class="cx-hint">${c.on ? "مفعّل في الكاشير" : "غير مفعّل"} · أصناف اللحم: <span class="num">${ni(Object.values(c.items).filter(x => x.t === "meat").length)}</span> · أصناف الدجاج: <span class="num">${ni(Object.values(c.items).filter(x => x.t === "chicken").length)}</span> · مقفل حتى لا تتغير الجرامات بالخطأ.</small></div>
+      <div style="flex:1;min-width:220px"><b>🔒 الإعداد والوصفة — مقفل</b><br><small class="cx-hint">${c.on ? "مفعّل في الكاشير" : "غير مفعّل"} · أصناف اللحم: <span class="num">${ni(Object.values(c.items).filter(x => x.t === "meat").length)}</span> · أصناف الدجاج: <span class="num">${ni(Object.values(c.items).filter(x => x.t === "chicken").length)}</span> · الهالك على النار: لحم <span class="num">${ni(c.loss.meat)}%</span> · دجاج <span class="num">${ni(c.loss.chicken)}%</span> · مقفل حتى لا تتغير الجرامات بالخطأ.</small></div>
       <button class="cx-btn" type="button" id="skopen">فتح للتعديل</button></div>
     <form class="cx-card cx-af" id="skf" autocomplete="off" style="margin-top:16px;display:none"><h3>الإعداد والوصفة</h3>
       <label class="cx-ck"><input type="checkbox" id="sk_on" ${c.on ? "checked" : ""}> تفعيل السيخ اليومي في الكاشير (تسجيل الشك عند فتح الوردية، وزر «إضافة سيخ»، والمتبقي عند التقفيل)</label>
       <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px">
-        <label>جرامات اللحم النيّئ للصنف (افتراضي)<input class="cx-in" id="sk_gm" type="number" min="10" max="1000" step="5" value="${c.defG.meat}"></label>
-        <label>جرامات الدجاج النيّئ للصنف (افتراضي)<input class="cx-in" id="sk_gc" type="number" min="10" max="1000" step="5" value="${c.defG.chicken}"></label></div>
+        <label>الهالك على النار — اللحم (%)<input class="cx-in" id="sk_lm" type="number" min="0" max="80" step="1" value="${c.loss.meat}"></label>
+        <label>الهالك على النار — الدجاج (%)<input class="cx-in" id="sk_lc" type="number" min="0" max="80" step="1" value="${c.loss.chicken}"></label>
+        <label>جرامات اللحم بعد الشوي للصنف (افتراضي)<input class="cx-in" id="sk_gm" type="number" min="5" max="1000" step="5" value="${cookG("meat", c.defG.meat)}"></label>
+        <label>جرامات الدجاج بعد الشوي للصنف (افتراضي)<input class="cx-in" id="sk_gc" type="number" min="5" max="1000" step="5" value="${cookG("chicken", c.defG.chicken)}"></label></div>
+      ${c.cooked ? "" : `<div class="cx-note">الوصفة السابقة كانت بالجرام النيّئ، وحوّلتها هنا إلى الوزن بعد الشوي بنسبة الهالك. راجعها واكتب الأوزان الصحيحة ثم احفظ.</div>`}
       <h4 style="margin:10px 0 4px">الوصفة: أصناف اللحم والدجاج</h4>
-      <p class="cx-hint" style="margin:0 0 8px">حدّد لكل صنف (والإضافات مثل «زيادة لحم») نوعه، واكتب جراماته النيّئة؛ وإن تُركت فارغة يُستخدم الافتراضي. منها يُحسب «المسحوب حسب الوصفة» ويُقارن بالاستهلاك الفعلي. كل يوم يُحسب بالوصفة التي كانت عند تقفيله، فتعديلها لاحقاً لا يغيّر الأيام السابقة.</p>
-      <div class="cx-tcard" style="max-height:420px;overflow:auto"><table class="cx-t"><thead><tr><th>الصنف</th><th>النوع</th><th>جرام نيّئ</th></tr></thead><tbody>
-        ${items.map(m => `<tr><td>${esc(m.name)}</td><td><select class="cx-in" data-skt="${esc(m.id)}" style="min-width:90px">${optT(m.id)}</select></td>
-          <td><input class="cx-in" data-skg="${esc(m.id)}" type="number" min="0" max="2000" step="5" dir="ltr" style="width:110px" value="${c.items[m.id]?.g ?? ""}" placeholder="افتراضي"></td></tr>`).join("")}</tbody></table></div>
-      <div class="cx-aact"><button class="cx-btn" type="button" id="skclose">إلغاء وقفل</button><button class="cx-btn pri" type="submit" id="sk_s">حفظ</button></div></form>`, { sub: "ما يُشك من اللحم والدجاج كل يوم، وآخر طلب، والاستهلاك الفعلي مقابل الوصفة — من الكاشير مباشرة", acts: expBtn() });
+      <p class="cx-hint" style="margin:0 0 8px">اكتب لكل صنف وزن اللحم أو الدجاج <b>بعد الشوي</b> (الذي يوضع في الساندويتش أو الصحن)، والبرنامج يحسب النيّئ منه بنسبة الهالك: النيّئ = بعد الشوي ÷ (1 − الهالك). إن تُرك فارغاً يُستخدم الافتراضي. كل يوم يُحسب بالوصفة التي كانت عند تقفيله، فتعديلها لاحقاً لا يغيّر الأيام السابقة.</p>
+      <div id="sksug"></div>
+      <div class="cx-tcard" style="max-height:460px;overflow:auto"><table class="cx-t"><thead><tr><th>الصنف</th><th>النوع</th><th>جرام بعد الشوي</th><th class="n">≈ نيّئ</th><th class="n">المقترح من الفعلي</th></tr></thead><tbody>
+        ${items.map(m => `<tr><td style="white-space:normal">${esc(m.name)}</td><td><select class="cx-in" data-skt="${esc(m.id)}" style="min-width:90px">${optT(m.id)}</select></td>
+          <td><input class="cx-in" data-skg="${esc(m.id)}" type="number" min="0" max="2000" step="5" dir="ltr" style="width:100px" value="${cookG(c.items[m.id]?.t || "meat", c.items[m.id]?.g)}" placeholder="افتراضي"></td>
+          <td class="n"><span class="num cx-hint" data-skr="${esc(m.id)}"></span></td><td class="n"><span class="num" data-sks="${esc(m.id)}"></span></td></tr>`).join("")}</tbody></table></div>
+      <div class="cx-aact"><button class="cx-btn" type="button" id="skclose">إلغاء وقفل</button><button class="cx-btn pri" type="submit" id="sk_s">حفظ</button></div></form>`, { sub: "ما يُشك من اللحم والدجاج كل يوم، والاستهلاك الفعلي مقابل الوصفة، وقيمة الكيلو المباع — من الكاشير مباشرة", acts: expBtn() });
   rbind(); bindExp(); $("#skx").onclick = () => { st.flt.test = !st.flt.test; save(); PAGES.skewer(); };
+  $$("[data-skt2]").forEach(b => b.onclick = () => { st.skT = b.dataset.skt2; save(); PAGES.skewer(); });
+  /* the form as typed now: the raw grams next to each item change with the grams and the loss */
+  const formCfg = () => ({ cooked: true, loss: { meat: +$("#sk_lm").value || 0, chicken: +$("#sk_lc").value || 0 }, defG: { meat: +$("#sk_gm").value || 0, chicken: +$("#sk_gc").value || 0 }, items: {} });
+  const liveRaw = () => { const f = formCfg();
+    $$("[data-skr]").forEach(x => { const id = x.dataset.skr, t = root.querySelector(`[data-skt="${CSS.escape(id)}"]`).value, g = root.querySelector(`[data-skg="${CSS.escape(id)}"]`).value;
+      x.textContent = t ? `${ni(skRawG(f, t, g))} جم` : ""; }); };
+  $("#skf").addEventListener("input", liveRaw); $("#skf").addEventListener("change", liveRaw);
   /* the settings and the recipe stay locked (hidden) until «فتح للتعديل»; «إلغاء وقفل» drops any change and locks again */
-  $("#skopen").onclick = () => { $("#sklk").style.display = "none"; $("#skf").style.display = ""; $("#skf").scrollIntoView({ behavior: "smooth", block: "start" }); };
+  $("#skopen").onclick = () => { $("#sklk").style.display = "none"; $("#skf").style.display = ""; liveRaw(); $("#skf").scrollIntoView({ behavior: "smooth", block: "start" }); };
   $("#skclose").onclick = () => PAGES.skewer();
   $("#skf").onsubmit = async e => { e.preventDefault();
     const it = {}; $$("[data-skt]").forEach(s => { if (!s.value) return; const id = s.dataset.skt, g = +root.querySelector(`[data-skg="${CSS.escape(id)}"]`).value;
       it[id] = { t: s.value, ...(g > 0 ? { g } : {}) }; });
-    const v = { on: $("#sk_on").checked, defG: { meat: +$("#sk_gm").value || 150, chicken: +$("#sk_gc").value || 150 }, items: it };
+    const f = formCfg(), v = { on: $("#sk_on").checked, cooked: true, loss: f.loss, defG: { meat: f.defG.meat || 100, chicken: f.defG.chicken || 100 }, items: it };
     if (v.on && !Object.keys(it).length) return A.toast("حدّد أصناف اللحم والدجاج أولاً", true);
+    if (SK_KEYS.some(t => v.loss[t] < 0 || v.loss[t] > 80)) return A.toast("نسبة الهالك بين 0 و 80%", true);
     $("#sk_s").disabled = true;
     try { await A.F.updateDoc(A.D("config", "main"), { skewer: v, updatedAt: Date.now() }); A.S.config = { ...A.S.config, skewer: v }; A.toast("تم الحفظ ✓"); PAGES.skewer(); }
     catch (err) { $("#sk_s").disabled = false; A.toast("تعذّر الحفظ: " + (err.code || err.message), true); } };
@@ -1410,60 +1427,76 @@ PAGES.skewer = async () => {
     return !m ? "أقل من دقيقة" : !h ? mt(m) : r ? `${ht(h)} و${mt(r)}` : ht(h); };
   const diffTag = x => x.diff == null ? "—" : Math.abs(x.diff) < 0.05 ? `<span class="cx-tag ok">مطابق</span>`
     : `<span class="cx-tag ${x.diff < 0 ? "bad" : "warn"} num" dir="ltr">${x.diff > 0 ? "+" : "−"}${nf(Math.abs(x.diff), 1)} كجم${x.pct != null ? ` (${x.diff > 0 ? "+" : "−"}${nf(Math.abs(x.pct), 0)}%)` : ""}</span>`;
-  const addsTxt = a => a.length ? a.map(x => `<span class="num">${nf(x.kg, 1).replace(/\.0$/, "")}</span> كجم <span class="num">${tm(x.at)}</span>${x.by ? ` (${esc(x.by)})` : ""}`).join("، ") : "لا يوجد";
+  const addsTxt = a => a.length ? a.map(x => `<span class="num">${nf(x.kg, 1).replace(/\.0$/, "")}</span> كجم <span class="tm">${tm(x.at)}</span>${x.by ? ` (${esc(x.by)})` : ""}`).join("، ") : "لا يوجد";
+  const perKg = v => v == null ? "—" : `<b class="num">${nf(v, 0)}</b> ر.س`;
   /* the days: the closed shifts of the chosen dates */
   let rows; try { const R = await A.days.range(st.a, st.b), by = new Map();
     R.orders.forEach(o => { if (o.shiftId) (by.get(o.shiftId) || by.set(o.shiftId, []).get(o.shiftId)).push(o); });
     rows = R.shifts.filter(s => s.status === "closed" && showT(s) && s.sk).sort((a, b) => (a.openedAt || 0) - (b.openedAt || 0)).map(s => ({ ...skDay(s, by.get(s.id) || [], c), test: !!s.test })); }
   catch (e) { $("#skh").innerHTML = errBox(e); return; }
   if (st.page !== "skewer") return;
+  /* the suggested recipe: the real raw kilos against the recipe's raw kilos over the days shown, applied to each item, back to cooked grams */
+  const fac = Object.fromEntries(SK_KEYS.map(t => { const D = rows.filter(r => r[t].consumed > 0 && r[t].theo > 0), cs = D.reduce((s, r) => s + r[t].consumed, 0), th = D.reduce((s, r) => s + r[t].theo, 0); return [t, { n: D.length, f: th ? cs / th : null }]; }));
+  const sugOf = id => { const m = c.items[id]; if (!m || !fac[m.t].f) return null; return r5(skRawG(c, m.t, m.g) * fac[m.t].f * (1 - (+c.loss[m.t] || 0) / 100)); };
+  $$("[data-sks]").forEach(x => { const v = sugOf(x.dataset.sks); x.textContent = v ? `${ni(v)} جم` : ""; });
+  $("#sksug").innerHTML = SK_KEYS.some(t => fac[t].f) ? `<div class="cx-note" style="display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center"><span style="flex:1;min-width:240px">«المقترح من الفعلي» = الوزن بعد الشوي الذي يطابق ما خرج فعلاً من السيخ في ${rLab(st.a, st.b)} (${SK_KEYS.filter(t => fac[t].f).map(t => `${SK_T[t]}: <span class="num">${ni(fac[t].n)}</span> يوم`).join("، ")}). يفترض أن نسب الأصناف لبعضها صحيحة، ويصير أدق كلما زادت الأيام المسجّلة.</span><button class="cx-btn" type="button" id="skapply">تعبئة المقترح</button></div>` : "";
+  $("#skapply") && ($("#skapply").onclick = () => { let n = 0; $$("[data-sks]").forEach(x => { const v = sugOf(x.dataset.sks); if (v) { root.querySelector(`[data-skg="${CSS.escape(x.dataset.sks)}"]`).value = v; n++; } }); liveRaw(); A.toast(`عُبّئ المقترح في ${n} صنف — راجعه ثم احفظ`); });
   /* now: the open shifts (their orders, a few reads) */
   let now = "";
   try { const os = (await A.F.getDocs(A.F.query(A.C("shifts"), A.F.where("status", "==", "open")))).docs.map(d => ({ id: d.id, ...d.data() })).filter(showT);
     for (const sh of os) {
-      if (!sh.sk) { now += `<div class="cx-note" style="margin-bottom:10px">الوردية المفتوحة منذ <span class="num">${tm(sh.openedAt)}</span> لم يُسجَّل فيها السيخ بعد.</div>`; continue; }
+      if (!sh.sk) { now += `<div class="cx-note" style="margin-bottom:10px">الوردية المفتوحة منذ <span class="tm">${tm(sh.openedAt)}</span> لم يُسجَّل فيها السيخ بعد.</div>`; continue; }
       const O = (await A.F.getDocs(A.F.query(A.C("orders"), A.F.where("shiftId", "==", sh.id)))).docs.map(d => d.data()), x = skDay(sh, O, c), t0 = Date.now();
       now += `<div class="cx-skg" style="margin-bottom:10px">${SK_KEYS.map(t => { const s = x[t];
         return `<div class="cx-card cx-skc"><div class="cx-skh"><b>${SK_T[t]}${tTag(sh)}</b><span class="cx-tag">${s.last ? `آخر طلب ${tm(s.last)}` : "لا طلبات بعد"}</span></div>
           <div class="cx-skn" style="grid-template-columns:1fr">
-            <span>المشكوك عند الفتح: ${kg(s.open)} <span class="num">${x.at ? tm(x.at) : ""}</span>${x.by ? ` (${esc(x.by)})` : ""}</span>
+            <span>المشكوك عند الفتح: ${kg(s.open)} <span class="tm">${x.at ? tm(x.at) : ""}</span>${x.by ? ` (${esc(x.by)})` : ""}</span>
             <span>أسياخ أُضيفت: ${addsTxt(s.adds)}</span>
             <span>مجموع المشكوك: ${kg(s.loaded)}</span>
-            <span>آخر طلب ${SK_T[t]}: <b class="num">${s.last ? tm(s.last) : "—"}</b>${s.last ? ` — منذ ${hrs(t0 - s.last)}` : ""}</span>
-            <span>المسحوب حسب الوصفة حتى الآن: ${kg(s.theo)} <span class="cx-hint">(<span class="num">${ni(s.units)}</span> صنف)</span></span></div></div>`; }).join("")}</div>`;
+            <span>آخر طلب ${SK_T[t]}: <b class="tm">${s.last ? tm(s.last) : "—"}</b>${s.last ? ` — منذ ${hrs(t0 - s.last)}` : ""}</span>
+            <span>المسحوب حسب الوصفة حتى الآن: ${kg(s.theo)} نيّئ <span class="cx-hint">(<span class="num">${ni(s.units)}</span> صنف)</span></span>
+            <span>مبيعات ${SK_T[t]} حتى الآن: <b class="num">${nf(s.v)}</b> ر.س</span></div></div>`; }).join("")}</div>`;
     }
     if (!os.length) now = `<div class="cx-note">لا توجد وردية مفتوحة الآن.</div>`;
   } catch (e) { now = errBox(e); }
   $("#skn").innerHTML = `<h3 style="margin:0 0 10px">الوردية المفتوحة الآن</h3>${now}`;
-  const R = [...rows].reverse(), one = st.a === st.b, closeGap = (r, t) => r.closedAt && r[t].last && r.closedAt > r[t].last ? r.closedAt - r[t].last : 0;
+  const T = st.skT, R = [...rows].reverse(), one = st.a === st.b, closeGap = (r, t) => r.closedAt && r[t].last && r.closedAt > r[t].last ? r.closedAt - r[t].last : 0;
   /* one day chosen: each of its shifts as cards, everything in words */
   const dayCards = r => `<div class="cx-skg" style="margin-bottom:12px">${SK_KEYS.map(t => { const s = r[t];
     return `<div class="cx-card cx-skc"><div class="cx-skh"><b>${SK_T[t]}${r.test ? ` <span class="cx-tag test">تجريبي</span>` : ""}</b>${diffTag(s)}</div>
       <div class="cx-skn" style="grid-template-columns:1fr">
-        <span>المشكوك عند الفتح: ${kg(s.open)} <span class="num">${r.at ? tm(r.at) : ""}</span>${r.by ? ` (${esc(r.by)})` : ""}</span>
+        <span>المشكوك عند الفتح: ${kg(s.open)} <span class="tm">${r.at ? tm(r.at) : ""}</span>${r.by ? ` (${esc(r.by)})` : ""}</span>
         <span>أسياخ أُضيفت: ${addsTxt(s.adds)}</span>
         <span>مجموع المشكوك: ${kg(s.loaded)}</span>
         <span>المتبقي (تالف): ${s.left == null ? "—" : kg(s.left)}${r.leftBy ? ` (${esc(r.leftBy)})` : ""}</span>
         <span>الاستهلاك الفعلي: ${s.consumed == null ? "—" : kg(s.consumed)}</span>
-        <span>حسب الوصفة: ${kg(s.theo)} <span class="cx-hint">(<span class="num">${ni(s.units)}</span> صنف)</span></span>
-        <span>آخر طلب ${SK_T[t]}: <b class="num">${s.last ? tm(s.last) : "—"}</b>${closeGap(r, t) ? ` — قبل التقفيل بـ ${hrs(closeGap(r, t))}` : ""}</span></div></div>`; }).join("")}</div>`;
-  const sum = (t, k) => r2(rows.reduce((s, r) => s + (r[t][k] || 0), 0)), done = t => rows.filter(r => r[t].consumed != null);
-  const foot = rows.length > 1 ? Object.fromEntries([["day", `<b>المجموع (<span class="num">${ni(rows.length)}</span>)</b>`], ...SK_KEYS.flatMap(t => {
-    const D = done(t), cons = r2(D.reduce((s, r) => s + r[t].consumed, 0)), theo = r2(D.reduce((s, r) => s + r[t].theo, 0)), diff = r2(theo - cons);
-    return [[t + "l", `<b class="num">${nf(sum(t, "loaded"), 1)}</b>`], [t + "w", `<b class="num">${nf(sum(t, "left"), 1)}</b>`], [t + "c", `<b class="num">${nf(cons, 1)}</b>`],
-      [t + "r", `<b class="num">${nf(theo, 1)}</b>`], [t + "d", D.length ? diffTag({ diff, pct: cons ? r2(diff / cons * 100) : null }) : "—"]]; })]) : null;
+        <span>حسب الوصفة: ${kg(s.theo)} نيّئ <span class="cx-hint">(<span class="num">${ni(s.units)}</span> صنف)</span></span>
+        <span>مبيعات ${SK_T[t]}: <b class="num">${nf(s.v)}</b> ر.س · قيمة الكيلو: ${perKg(s.perKg)}</span>
+        <span>آخر طلب ${SK_T[t]}: <b class="tm">${s.last ? tm(s.last) : "—"}</b>${closeGap(r, t) ? ` — قبل التقفيل بـ ${hrs(closeGap(r, t))}` : ""}</span></div></div>`; }).join("")}</div>`;
+  /* the period's totals for the kind chosen */
+  const D = rows.filter(r => r[T].consumed != null), sum = k => r2(D.reduce((s, r) => s + (r[T][k] || 0), 0));
+  const tc = sum("consumed"), tth = sum("theo"), tv = sum("v"), tdf = r2(tth - tc), tpk = tc ? tv / tc : null;
   EXP = [];
-  $("#skhh").innerHTML = `<h3 style="margin:0 0 6px">${one ? `يوم ${dLab(st.a)}` : `سجل الأيام — ${rLab(st.a, st.b)}`}</h3><p class="cx-hint" style="margin:0 0 10px">الاستهلاك الفعلي = المشكوك − المتبقي. حسب الوصفة = الأصناف المباعة × جراماتها. <b>الفرق سالب (أحمر) = عجز</b>: خرج لحم أو دجاج أكثر مما تبرّره الأصناف المباعة — إما الوصفة غير دقيقة أو هناك خلل يحتاج تحقق. موجب = خرج أقل من الوصفة.</p>${one ? R.map(dayCards).join("") : ""}`;
-  table("#skh", "skewer", [
+  $("#skhh").innerHTML = `<h3 style="margin:0 0 6px">${one ? `يوم ${dLab(st.a)}` : `سجل الأيام — ${rLab(st.a, st.b)}`}</h3>
+    ${one ? R.map(dayCards).join("") : ""}
+    ${D.length ? `<div class="cx-stats" style="margin-top:10px"><div class="cx-st"><span>${SK_T[T]}: الاستهلاك الفعلي</span><b class="num">${nf(tc, 1)}</b><small>كجم نيّئ · ${ni(D.length)} يوم</small></div>
+      <div class="cx-st"><span>مبيعات ${SK_T[T]}</span><b class="num">${nf(tv)}</b><small>ر.س</small></div>
+      <div class="cx-st"><span>قيمة الكيلو المباع</span><b class="num">${tpk == null ? "—" : nf(tpk, 0)}</b><small>ر.س لكل كجم نيّئ مشكوك</small></div>
+      <div class="cx-st"><span>الفرق عن الوصفة</span><b class="num" style="color:${tdf < -.05 ? "#C2261F" : tdf > .05 ? "#B45309" : "#15803D"}" dir="ltr">${tdf > 0 ? "+" : tdf < 0 ? "−" : ""}${nf(Math.abs(tdf), 1)}</b><small>كجم · ${tdf < -.05 ? "عجز" : tdf > .05 ? "أقل من الوصفة" : "مطابق"}</small></div></div>` : ""}
+    <p class="cx-hint" style="margin:0 0 10px">الفعلي = المشكوك − المتبقي (نيّئ). الوصفة = الأصناف المباعة × جراماتها محوّلة إلى نيّئ بنسبة الهالك. <b>الفرق سالب (أحمر) = عجز</b>: خرج أكثر مما تبرّره الأصناف المباعة. قيمة الكيلو = مبيعات الأصناف ÷ الكيلوات النيّئة المستهلكة فعلاً.</p>`;
+  table("#skh", "skewer" + T, [
     { k: "day", t: "اليوم", f: r => `<b>${dLab(r.day)}</b>${r.test ? ` <span class="cx-tag test">تجريبي</span>` : ""}<br><small class="cx-hint">الشك: ${esc(r.by || "—")}${r.leftBy ? ` · المتبقي: ${esc(r.leftBy)}` : ""}</small>`, x: r => r.day },
-    ...SK_KEYS.flatMap(t => [
-      { k: t + "l", t: `${SK_T[t]}: المشكوك`, num: 1, sv: r => r[t].loaded, f: r => `<span class="num">${nf(r[t].loaded, 1)}</span>${r[t].adds.length ? `<br><small class="cx-hint">عند الفتح <span class="num">${nf(r[t].open, 1)}</span> + مضاف ${addsTxt(r[t].adds)}</small>` : ""}`, x: r => r[t].loaded },
-      { k: t + "w", t: "المتبقي", num: 1, sv: r => r[t].left ?? -1, f: r => r[t].left == null ? "—" : `<span class="num">${nf(r[t].left, 1)}</span>`, x: r => r[t].left },
-      { k: t + "c", t: "الاستهلاك الفعلي", num: 1, sv: r => r[t].consumed ?? -1, f: r => r[t].consumed == null ? "—" : `<span class="num">${nf(r[t].consumed, 1)}</span>`, x: r => r[t].consumed },
-      { k: t + "r", t: "حسب الوصفة", num: 1, sv: r => r[t].theo, f: r => `<span class="num">${nf(r[t].theo, 1)}</span>`, x: r => r[t].theo },
-      { k: t + "d", t: "الفرق", num: 1, sv: r => r[t].diff ?? 0, f: r => diffTag(r[t]), x: r => r[t].diff },
-      { k: t + "o", t: "آخر طلب", f: r => r[t].last ? `<span class="num">${tm(r[t].last)}</span>${closeGap(r, t) ? `<br><small class="cx-hint">قبل التقفيل بـ ${hrs(closeGap(r, t))}</small>` : ""}` : "—", x: r => r[t].last ? tm(r[t].last) : "" }])],
-    R, { sort: "day", pageSize: 40, title: "السيخ اليومي", foot, empty: one ? "لا توجد وردية مقفلة سُجّل فيها السيخ في هذا اليوم." : "لا توجد أيام مقفلة سُجّل فيها السيخ في هذه الفترة." });
+    { k: "l", t: "المشكوك", num: 1, sv: r => r[T].loaded, f: r => `<span class="num">${nf(r[T].loaded, 1)}</span>${r[T].adds.length ? `<br><small class="cx-hint">عند الفتح <span class="num">${nf(r[T].open, 1)}</span> + مضاف</small>` : ""}`, x: r => r[T].loaded },
+    { k: "w", t: "المتبقي", num: 1, sv: r => r[T].left ?? -1, f: r => r[T].left == null ? "—" : `<span class="num">${nf(r[T].left, 1)}</span>`, x: r => r[T].left },
+    { k: "c", t: "الفعلي", num: 1, sv: r => r[T].consumed ?? -1, f: r => r[T].consumed == null ? "—" : `<b class="num">${nf(r[T].consumed, 1)}</b>`, x: r => r[T].consumed },
+    { k: "r", t: "الوصفة", num: 1, sv: r => r[T].theo, f: r => `<span class="num">${nf(r[T].theo, 1)}</span>`, x: r => r[T].theo },
+    { k: "d", t: "الفرق", num: 1, sv: r => r[T].diff ?? 0, f: r => diffTag(r[T]), x: r => r[T].diff },
+    { k: "v", t: "المبيعات", num: 1, sv: r => r[T].v, f: r => `<span class="num">${nf(r[T].v)}</span>`, x: r => r[T].v },
+    { k: "k", t: "قيمة الكيلو", num: 1, sv: r => r[T].perKg ?? -1, f: r => perKg(r[T].perKg), x: r => r[T].perKg },
+    { k: "o", t: "آخر طلب", f: r => r[T].last ? `<span class="tm">${tm(r[T].last)}</span>${closeGap(r, T) ? `<br><small class="cx-hint">قبل التقفيل بـ ${hrs(closeGap(r, T))}</small>` : ""}` : "—", x: r => r[T].last ? tm(r[T].last) : "" }],
+    R, { sort: "day", pageSize: 40, title: `السيخ اليومي — ${SK_T[T]}`, empty: one ? "لا توجد وردية مقفلة سُجّل فيها السيخ في هذا اليوم." : "لا توجد أيام مقفلة سُجّل فيها السيخ في هذه الفترة.",
+      foot: rows.length > 1 ? { day: `<b>المجموع (<span class="num">${ni(rows.length)}</span>)</b>`, l: `<b class="num">${nf(r2(rows.reduce((s, r) => s + r[T].loaded, 0)), 1)}</b>`, w: `<b class="num">${nf(r2(rows.reduce((s, r) => s + (r[T].left || 0), 0)), 1)}</b>`,
+        c: `<b class="num">${nf(tc, 1)}</b>`, r: `<b class="num">${nf(tth, 1)}</b>`, d: D.length ? diffTag({ diff: tdf, pct: tc ? r2(tdf / tc * 100) : null }) : "—", v: `<b class="num">${nf(tv)}</b>`, k: perKg(tpk == null ? null : r2(tpk)) } : null });
 };
 
 PAGES.loyalty = async () => {

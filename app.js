@@ -5,9 +5,9 @@ import * as F from "./fb.js";
 import { firebaseConfig } from "./firebase-config.js";
 import { orderDays } from "./ordcache.js?v=1";
 import { loyCalc as loyCalcCore, LOY_EXP_DAYS } from "./loycalc.js?v=3";
-import { SK_T, SK_KEYS, skCfg, skLoaded } from "./skewer.js?v=2";
+import { SK_T, SK_KEYS, skCfg, skLoaded } from "./skewer.js?v=3";
 
-const VERSION = "2.27.3";
+const VERSION = "2.28.0";
 /* the screen language (per device): Arabic or English; the receipt and kitchen ticket stay Arabic */
 const isEn = () => !!(window.aqLang && window.aqLang() === "en");
 const langLink = id => `<button type="button" class="link" id="${id}" data-noi18n style="color:var(--mut);font-size:14px">${isEn() ? "العربية" : "English"}</button>`;
@@ -2166,7 +2166,7 @@ function skAdd() {
 /* at the close: what is left on each skewer (thrown away). The recipe in use is kept on the shift, so the manager's figures
    for this day do not change if the grams are edited later */
 function skLeftFlow() {
-  const L = SK_KEYS.filter(t => skLoaded(S.shift, t) > 0), cfg = () => { const c = skC(); return { items: c.items, defG: c.defG }; };
+  const L = SK_KEYS.filter(t => skLoaded(S.shift, t) > 0), cfg = () => { const c = skC(); return { items: c.items, defG: c.defG, cooked: !!c.cooked, loss: c.loss }; };
   if (!L.length) { S.shift.sk.left = { meat: 0, chicken: 0 }; S.shift.sk.cfg = cfg(); saveShift(); return closeShiftFlow(); }
   modal(`${mh("تقفيل الوردية — المتبقي على السيخ")}<div class="mdl-b">
     <p class="small muted" style="margin:0 0 12px;line-height:1.7">زِن ما بقي على كل سيخ قبل إتلافه واكتب الكيلو (صفر إذا نفد).</p>

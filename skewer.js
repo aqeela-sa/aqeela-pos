@@ -8,21 +8,29 @@
 
 export const SK_T = { meat: "لحم", chicken: "دجاج" };
 export const SK_KEYS = ["meat", "chicken"];
-export const SK_DEF = { on: false, items: {}, defG: { meat: 150, chicken: 150 } };
-export const skCfg = c => ({ ...SK_DEF, ...(c || {}), defG: { ...SK_DEF.defG, ...((c && c.defG) || {}) }, items: { ...((c && c.items) || {}) } });
+/* cooked: the grams of the recipe are the weight after grilling (what goes in the sandwich); the raw kilos are found by the loss on
+   the fire (loss %, e.g. chicken 37, meat 30): raw = cooked ÷ (1 − loss). A recipe saved before this (no «cooked») is raw grams. */
+export const SK_DEF = { on: false, items: {}, defG: { meat: 150, chicken: 150 }, cooked: false, loss: { meat: 30, chicken: 37 } };
+export const skCfg = c => ({ ...SK_DEF, ...(c || {}), cooked: !!(c && c.cooked), defG: { ...SK_DEF.defG, ...((c && c.defG) || {}) }, loss: { ...SK_DEF.loss, ...((c && c.loss) || {}) }, items: { ...((c && c.items) || {}) } });
+/* the raw grams of one unit of an item (or of the kind's default) */
+export const skRawG = (c, t, g) => { const v = +g > 0 ? +g : +c.defG[t] || 0, l = Math.min(90, Math.max(0, +c.loss[t] || 0)); return c.cooked ? v / (1 - l / 100) : v; };
 const r2 = v => Math.round(v * 100) / 100;
 
 /* the raw grams the orders took of each kind (by the recipe): every item and every addition linked to meat or chicken, × quantity.
    Counted: paid orders and orders sent to the kitchen not yet paid (the meat is cut either way); not voided ones */
+/* also the sales of each kind (v): an item of meat or chicken with its price and its additions that are not themselves meat or
+   chicken (cheese, fries…), and an addition of meat or chicken («زيادة لحم») by its own price; after the order's discount */
 export function skUse(orders, cfg) {
-  const c = skCfg(cfg), out = { meat: { g: 0, units: 0, last: 0 }, chicken: { g: 0, units: 0, last: 0 } };
+  const c = skCfg(cfg), out = { meat: { g: 0, units: 0, last: 0, v: 0 }, chicken: { g: 0, units: 0, last: 0, v: 0 } };
   for (const o of orders || []) {
     if (!o || o.status === "void") continue;
-    const add = (id, qty) => { const m = c.items[id]; if (!m || !out[m.t]) return;
-      out[m.t].g += (+m.g > 0 ? +m.g : +c.defG[m.t] || 0) * qty; out[m.t].units += qty; out[m.t].last = Math.max(out[m.t].last, o.ts || 0); };
+    const f = +o.subtotal > 0 ? (+o.total || 0) / +o.subtotal : 1;
+    const add = (id, qty, val) => { const m = c.items[id]; if (!m || !out[m.t]) return false;
+      out[m.t].g += skRawG(c, m.t, m.g) * qty; out[m.t].units += qty; out[m.t].last = Math.max(out[m.t].last, o.ts || 0); out[m.t].v += val * f; return true; };
     for (const l of o.lines || []) {
-      const q = +l.qty || 0; add(l.id, q);
-      for (const md of l.mods || []) add(md.id, q);
+      const q = +l.qty || 0, mods = l.mods || [], plain = mods.filter(md => !(c.items[md.id] && out[c.items[md.id].t]));
+      add(l.id, q, q * ((+l.price || 0) + plain.reduce((s, md) => s + (+md.price || 0), 0)));
+      for (const md of mods) add(md.id, q, q * (+md.price || 0));
     }
   }
   return out;
@@ -42,8 +50,10 @@ export function skDay(sh, orders, cfg) {
     const leftRec = sk.left && sk.left[t], left = leftRec == null ? null : r2(+leftRec);
     const consumed = left == null ? null : r2(Math.max(0, loaded - left)), theo = r2(U[t].g / 1000);
     const diff = consumed == null || !loaded ? null : r2(theo - consumed);
+    const v = r2(U[t].v);
     row[t] = { open, adds: adds.map(x => ({ kg: r2(+x.kg || 0), at: x.at || 0, by: x.by || "" })), loaded, left, consumed, theo, diff,
-      pct: diff == null || !consumed ? null : r2(diff / consumed * 100), units: U[t].units, last: U[t].last };
+      pct: diff == null || !consumed ? null : r2(diff / consumed * 100), units: U[t].units, last: U[t].last,
+      v, perKg: consumed ? r2(v / consumed) : null };
   }
   return row;
 }
