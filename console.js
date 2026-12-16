@@ -65,14 +65,14 @@ const NAV = [
   { id: "orders", ic: "cart", t: "الطلبات" },
   { id: "customers", ic: "people", t: "العملاء" },
   { id: "compare", ic: "compare", t: "المقارنة" },
-  { g: "reports", ic: "trend", t: "التقارير", items: [["eod", "نهاية اليوم"], ["report", "المبيعات حسب…"], ["sales", "المبيعات"], ["pays", "المدفوعات"], ["items", "تحليل القائمة"], ["hours", "المبيعات بالساعة"], ["disc", "الخصومات والإلغاءات"], ["shifts", "الورديات"]] },
+  { g: "reports", ic: "trend", t: "التقارير", items: [["eod", "نهاية اليوم"], ["report", "المبيعات حسب…"], ["sales", "المبيعات"], ["pays", "المدفوعات"], ["items", "تحليل القائمة"], ["hours", "المبيعات بالساعة"], ["speed", "سرعة الخدمة"], ["disc", "الخصومات والإلغاءات"], ["shifts", "الورديات"]] },
   { id: "stock", ic: "bag", t: "المخزون" },
   { id: "skewer", ic: "chef", t: "السيخ اليومي" },
   { id: "menu", ic: "food", t: "قائمة المنتجات" },
   { g: "admin", ic: "gear", t: "إدارة", items: [["staff", "الكاشيرون والرموز"], ["store", "الإيصال والإعدادات"], ["loyalty", "برنامج الولاء"], ["verify", "التحقق من إيصال"], ["viewers", "حسابات المتابعة"], ["account", "حسابي وكلمة المرور"]] },
 ];
-const TITLES = { eod: "تقرير نهاية اليوم", skewer: "السيخ اليومي", viewers: "حسابات المتابعة", compare: "المقارنة", dash: "الملخص", orders: "الطلبات", customers: "العملاء", report: "المبيعات حسب القسم", sales: "تقرير المبيعات", hours: "المبيعات بالساعة", pays: "تقرير المدفوعات", items: "تحليل القائمة", disc: "الخصومات والإلغاءات", shifts: "الورديات", stock: "المخزون — التغليف", menu: "قائمة المنتجات والأسعار", staff: "الكاشيرون والرموز", store: "الإيصال والإعدادات", loyalty: "برنامج الولاء", verify: "التحقق من إيصال", account: "حسابي" };
-const PARENT = { eod: "التقارير", viewers: "إدارة", report: "التقارير", sales: "التقارير", hours: "التقارير", pays: "التقارير", items: "التقارير", disc: "التقارير", shifts: "التقارير", staff: "إدارة", store: "إدارة", loyalty: "إدارة", verify: "إدارة", account: "إدارة" };
+const TITLES = { speed: "سرعة الخدمة", eod: "تقرير نهاية اليوم", skewer: "السيخ اليومي", viewers: "حسابات المتابعة", compare: "المقارنة", dash: "الملخص", orders: "الطلبات", customers: "العملاء", report: "المبيعات حسب القسم", sales: "تقرير المبيعات", hours: "المبيعات بالساعة", pays: "تقرير المدفوعات", items: "تحليل القائمة", disc: "الخصومات والإلغاءات", shifts: "الورديات", stock: "المخزون — التغليف", menu: "قائمة المنتجات والأسعار", staff: "الكاشيرون والرموز", store: "الإيصال والإعدادات", loyalty: "برنامج الولاء", verify: "التحقق من إيصال", account: "حسابي" };
+const PARENT = { speed: "التقارير", eod: "التقارير", viewers: "إدارة", report: "التقارير", sales: "التقارير", hours: "التقارير", pays: "التقارير", items: "التقارير", disc: "التقارير", shifts: "التقارير", staff: "إدارة", store: "إدارة", loyalty: "إدارة", verify: "إدارة", account: "إدارة" };
 
 export function mount(api, tab) {
   A = api; window.__cxUnmount = unmount;
@@ -1250,6 +1250,88 @@ async function eodPdf(btn) {
   } catch (e) { A.toast("تعذّر تجهيز ملف PDF — تأكد من الاتصال بالإنترنت وحاول مرة ثانية", true); }
   finally { box?.remove(); btn.disabled = false; btn.innerHTML = lbl; }
 }
+
+/* ---------- سرعة الخدمة ----------
+   ثلاثة مقاييس، كل واحد من مصدره ولا يُخلط بغيره:
+   • التحضير (دقيق): من تسجيل الطلب حتى يضغط المطبخ «جاهز» في شاشة المطبخ (deliveredBy = «المطبخ»).
+   • انتظار عميل الاتصال (دقيق): من تسجيل طلب الاتصال حتى حضور العميل ودفعه (paidAt).
+   • «سُلّم» من الكاشير (تقريبي): الكاشير يضغطه متى تذكّر، فيُعرض منفصلاً مع تنبيه. */
+const KBY = "المطبخ", SP_LATE = 8, SP_WARN = 5;
+const med = a => { if (!a.length) return null; const s = [...a].sort((x, y) => x - y), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
+const pctl = (a, p) => { if (!a.length) return null; const s = [...a].sort((x, y) => x - y); return s[Math.min(s.length - 1, Math.floor(p * (s.length - 1)))]; };
+const mn = v => v == null ? "—" : v < 1 ? "أقل من دقيقة" : `<span class="num">${nf(v, v < 10 ? 1 : 0).replace(/\.0$/, "")}</span> د`;
+PAGES.speed = async () => {
+  if (st.a === st.b && st.a === A.bizDay() && !PAGES.speed.init) { st.a = A.addDays(st.b, -6); PAGES.speed.init = 1; }
+  const [rb, rbind] = rangeBtn(PAGES.speed);
+  page(`<div class="cx-ctl">${rb}<span class="cx-sp"></span>${fltBtn()}</div>${fltChips()}<div id="spb">${loadingCards(4, 200)}</div>`,
+    { sub: "كم يأخذ تحضير الطلب، وكم ينتظر عميل الاتصال — حسب الساعة واليوم", acts: expBtn() });
+  rbind(); bindExp();
+  let all; try { all = await load(st.a, st.b); bindFlt(PAGES.speed, all.map(o => o.cashierName)); } catch (e) { $("#spb").innerHTML = errBox(e); return; }
+  if (st.page !== "speed") return;
+  const L = applyF(all).filter(o => o.status !== "void"), cut = A.S.config?.cutoff ?? 4, hOf = o => new Date(o.ts).getHours(), hk = h => (h - cut + 24) % 24;
+  const K = L.filter(o => o.deliveredBy === KBY && o.deliveredAt > o.ts).map(o => ({ o, m: (o.deliveredAt - o.ts) / 6e4 }));
+  const P = L.filter(o => o.via === "phone" && o.paidAt > o.ts).map(o => ({ o, m: (o.paidAt - o.ts) / 6e4 }));
+  const Cs = L.filter(o => o.deliveredAt > o.ts && o.deliveredBy && o.deliveredBy !== KBY && o.deliveredAt !== o.paidAt).map(o => ({ o, m: (o.deliveredAt - o.ts) / 6e4 }));
+  const km = K.map(x => x.m), pm = P.map(x => x.m), cm = Cs.map(x => x.m), late = K.filter(x => x.m > SP_LATE).length;
+  const kTag = m => `<span class="cx-tag ${m > SP_LATE ? "bad" : m > SP_WARN ? "warn" : "ok"}">${mn(m)}</span>`;
+  EXP = []; charts.clear();
+  if (!L.length) { $("#spb").innerHTML = emptyBox(); return; }
+  /* by hour of the business day */
+  const hrs = [...new Set(L.map(hOf))].sort((a, b) => hk(a) - hk(b));
+  const HR = hrs.map(h => { const k = K.filter(x => hOf(x.o) === h).map(x => x.m), p = P.filter(x => hOf(x.o) === h).map(x => x.m);
+    return { h, n: L.filter(o => hOf(o) === h).length, kn: k.length, km: med(k), kl: k.filter(m => m > SP_LATE).length, pn: p.length, pm: med(p) }; });
+  /* by day */
+  const days = [...new Set(L.map(o => o.day))].sort();
+  const DY = days.map(d => { const k = K.filter(x => x.o.day === d).map(x => x.m), p = P.filter(x => x.o.day === d).map(x => x.m);
+    return { d, n: L.filter(o => o.day === d).length, kn: k.length, km: med(k), kl: k.filter(m => m > SP_LATE).length, pn: p.length, pm: med(p), p30: p.filter(m => m > 30).length }; });
+  const useK = K.length > 0, metric = useK ? "km" : "pm";
+  const peak = HR.filter(r => r[metric] != null).sort((a, b) => b[metric] - a[metric])[0];
+  $("#spb").innerHTML = `
+    ${useK ? "" : `<div class="cx-note">📺 <b>شاشة المطبخ غير مفعّلة بعد</b> — لذلك لا يظهر وقت التحضير الدقيق. عند تفعيلها يضغط الطاهي «جاهز» على كل طلب، وتظهر هنا تلقائياً: سرعة التحضير والطلبات المتأخرة وأبطأ الساعات. حالياً يظهر وقت انتظار عملاء الاتصال (دقيق).</div>`}
+    <div class="cx-stats">
+      ${useK ? `<div class="cx-st"><span>وقت التحضير (الوسط)</span><b>${mn(med(km))}</b><small><span class="num">${ni(K.length)}</span> طلب من شاشة المطبخ</small></div>
+      <div class="cx-st"><span>جاهز خلال ${SP_LATE} دقائق</span><b class="num">${pct((K.length - late) / K.length * 100)}</b><small><span class="num">${ni(late)}</span> طلب متأخر</small></div>
+      <div class="cx-st"><span>أبطأ 10% من الطلبات</span><b>${mn(pctl(km, .9))}</b><small>أو أكثر</small></div>` : ""}
+      <div class="cx-st"><span>انتظار عميل الاتصال (الوسط)</span><b>${mn(med(pm))}</b><small><span class="num">${ni(P.length)}</span> طلب اتصال حضر صاحبه</small></div>
+      <div class="cx-st"><span>عملاء الاتصال: أطول انتظار</span><b>${mn(pctl(pm, .9))}</b><small>أبطأ 10% أو أكثر</small></div>
+      <div class="cx-st"><span>انتظروا أكثر من 30 دقيقة</span><b class="num">${ni(pm.filter(m => m > 30).length)}</b><small>${pm.length ? pct(pm.filter(m => m > 30).length / pm.length * 100) + " من طلبات الاتصال" : ""}</small></div>
+    </div>
+    ${peak ? `<div class="cx-note" style="background:#EFF6FF;color:#1E3A8A">⏱️ ${useK ? "أبطأ ساعة في التحضير" : "أطول انتظار لعملاء الاتصال"}: <b>${hrLab(peak.h)} – ${hrLab((peak.h + 1) % 24)}</b> — الوسط ${mn(peak[metric])}${useK ? ` · <span class="num">${ni(peak.kl)}</span> طلب متأخر` : ""}.</div>` : ""}
+    ${HR.some(r => r[metric] != null) ? `<div class="cx-card" style="margin-bottom:16px"><div class="cx-ch"><h3>${useK ? "وقت التحضير حسب الساعة (الوسط، دقائق)" : "انتظار عميل الاتصال حسب الساعة (الوسط، دقائق)"}</h3></div>
+      ${chart({ kind: "bar", f: "min", labels: HR.map(r => hrLab(r.h)), tips: HR.map(r => `${hrLab(r.h)} – ${hrLab((r.h + 1) % 24)}`), sub: HR.map(r => `${useK ? r.kn : r.pn} طلب`), series: [{ color: useK ? "#C1121F" : "#1F4E9E", values: HR.map(r => r2(r[metric] || 0)) }] }, 220)}</div>` : ""}
+    <div class="cx-tcard" style="margin-bottom:16px"><div class="cx-tbar"><h3>حسب الساعة</h3></div><div id="sph"></div></div>
+    ${days.length > 1 ? `<div class="cx-tcard" style="margin-bottom:16px"><div class="cx-tbar"><h3>حسب اليوم</h3></div><div id="spd"></div></div>` : ""}
+    <div class="cx-tcard" style="margin-bottom:16px"><div class="cx-tbar"><h3>${useK ? "أبطأ الطلبات في التحضير" : "أطول انتظار لعملاء الاتصال"}</h3><span class="cx-hint">اضغط على الطلب لعرض تفاصيله</span></div><div id="sps"></div></div>
+    ${Cs.length ? `<details class="cx-card sp-det"><summary><b>«سُلّم» من الكاشير — تقريبي</b> <small class="cx-hint">الوسط ${mn(med(cm))} · <span class="num">${ni(Cs.length)}</span> طلب</small></summary>
+      <p class="cx-hint" style="margin:8px 0 0">هذه الطلبات علّمها الكاشير «سُلّم» من قائمة التحضير، وكثيراً ما يضغطها متأخراً أو لعدة طلبات معاً، فلا تمثّل سرعة المطبخ الحقيقية. لا تُستخدم في الأرقام أعلاه.</p></details>` : ""}`;
+  table("#sph", "speedh", [
+    { k: "h", t: "الساعة", sv: r => hk(r.h), f: r => `<b>${hrLab(r.h)} – ${hrLab((r.h + 1) % 24)}</b>`, x: r => `${hrLab(r.h)}` },
+    { k: "n", t: "الطلبات", num: 1, f: r => `<span class="num">${ni(r.n)}</span>` },
+    ...(useK ? [{ k: "km", t: "التحضير (الوسط)", num: 1, sv: r => r.km ?? -1, f: r => r.km == null ? "—" : kTag(r.km), x: r => r.km == null ? "" : r2(r.km) },
+      { k: "kl", t: "متأخر", num: 1, f: r => r.kl ? `<span class="cx-tag bad num">${ni(r.kl)}</span>` : `<span class="num">0</span>` }] : []),
+    { k: "pn", t: "طلبات اتصال", num: 1, f: r => `<span class="num">${ni(r.pn)}</span>` },
+    { k: "pm", t: "انتظار الاتصال (الوسط)", num: 1, sv: r => r.pm ?? -1, f: r => mn(r.pm), x: r => r.pm == null ? "" : r2(r.pm) }],
+    HR, { sort: "h", dir: 1, title: "سرعة الخدمة حسب الساعة" });
+  if (days.length > 1) table("#spd", "speedd", [
+    { k: "d", t: "اليوم", f: r => `<b>${dLab(r.d)}</b> <small class="cx-hint">${dayN(r.d)}</small>`, x: r => r.d },
+    { k: "n", t: "الطلبات", num: 1, f: r => `<span class="num">${ni(r.n)}</span>` },
+    ...(useK ? [{ k: "km", t: "التحضير (الوسط)", num: 1, sv: r => r.km ?? -1, f: r => r.km == null ? "—" : kTag(r.km), x: r => r.km == null ? "" : r2(r.km) },
+      { k: "kl", t: "متأخر", num: 1, f: r => r.kl ? `<span class="cx-tag bad num">${ni(r.kl)}</span>` : `<span class="num">0</span>` }] : []),
+    { k: "pn", t: "طلبات اتصال", num: 1, f: r => `<span class="num">${ni(r.pn)}</span>` },
+    { k: "pm", t: "انتظار الاتصال (الوسط)", num: 1, sv: r => r.pm ?? -1, f: r => mn(r.pm), x: r => r.pm == null ? "" : r2(r.pm) },
+    { k: "p30", t: "أكثر من 30 د", num: 1, f: r => r.p30 ? `<span class="cx-tag warn num">${ni(r.p30)}</span>` : `<span class="num">0</span>` }],
+    DY, { sort: "d", title: "سرعة الخدمة حسب اليوم" });
+  const slow = (useK ? K : P).slice().sort((a, b) => b.m - a.m).slice(0, 15);
+  table("#sps", "speeds", [
+    { k: "no", t: "الطلب", sv: x => x.o.no ?? 0, f: x => `<b class="num">${x.o.no ?? ""}</b>`, x: x => x.o.no },
+    { k: "day", t: "اليوم", sv: x => x.o.ts, f: x => `${dLab(x.o.day)} <span class="tm">${tm(x.o.ts)}</span>`, x: x => x.o.day },
+    { k: "type", t: "النوع", sv: x => x.o.type, f: x => typeTag(x.o.type), x: x => A.TYPES.find(t => t[0] === x.o.type)?.[1] || x.o.type },
+    { k: "q", t: "الأصناف", num: 1, sv: x => qtyOf(x.o), f: x => `<span class="num">${ni(qtyOf(x.o))}</span>`, x: x => qtyOf(x.o) },
+    ...(useK ? [] : [{ k: "name", t: "العميل", sv: x => x.o.name || "", f: x => esc(x.o.name || "") + (x.o.phone ? ` <small class="num cx-hint">${esc(x.o.phone)}</small>` : ""), x: x => x.o.name || "" }]),
+    { k: "m", t: useK ? "وقت التحضير" : "الانتظار", num: 1, sv: x => x.m, f: x => useK ? kTag(x.m) : `<b>${mn(x.m)}</b>`, x: x => r2(x.m) }],
+    slow, { sort: "m", onRow: x => orderDrawer(x.o), title: useK ? "أبطأ الطلبات" : "أطول انتظار", empty: "لا توجد طلبات" });
+  drawCharts();
+};
 
 /* ---------- الورديات ---------- */
 const diffTag = sh => { if (!sh.summary) return `<span class="cx-tag blue">مفتوحة</span>`; const d = r2(sh.counted - sh.summary.expected); return Math.abs(d) < .005 ? `<span class="cx-tag ok">مطابق</span>` : `<span class="cx-tag ${d < 0 ? "bad" : "warn"} num">${d < 0 ? "عجز" : "زيادة"} ${nf(Math.abs(d))}</span>`; };
