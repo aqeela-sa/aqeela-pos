@@ -413,3 +413,4 @@ a.cx-ni{text-decoration:none;box-sizing:border-box}
 .eod-pdf{font-family:"IBM Plex Sans Arabic",-apple-system,"SF Arabic",Tahoma,sans-serif;font-size:15px;color:var(--ink);direction:rtl}.eod-pdf .cx-card,.eod-pdf .cx-st{box-shadow:none;border:1px solid #E4E4E8}.eod-pdf .eod-g{display:block}.eod-pdf .eod-row{display:grid;grid-template-columns:1fr 1fr;gap:12px;align-items:start;background:#fff}.eod-pdf .cx-stats{margin-bottom:0;grid-template-columns:repeat(3,1fr)}.eod-pdf .cx-note{margin:0}
 .eod-pdf .cx-tw{overflow:visible}.eod-pdf .cx-t{font-size:12.5px}.eod-pdf .cx-t th,.eod-pdf .cx-t td,.eod-pdf .cx-t tfoot td{padding:7px 5px}.eod-pdf .cx-card{padding:14px 14px}.eod-pdf .cx-tag{padding:2px 7px}
 #skh th[data-k="o"],#skh td.sk-hide{display:none}#skh .cx-t td,#skh .cx-t th{padding-inline:9px}
+#skh tfoot td:last-child{display:none}
