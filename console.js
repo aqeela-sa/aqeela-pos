@@ -1485,12 +1485,12 @@ PAGES.skewer = async () => {
       <div class="cx-st"><span>الفرق عن الوصفة</span><b class="num" style="color:${tdf < -.05 ? "#C2261F" : tdf > .05 ? "#B45309" : "#15803D"}" dir="ltr">${tdf > 0 ? "+" : tdf < 0 ? "−" : ""}${nf(Math.abs(tdf), 1)}</b><small>كجم · ${tdf < -.05 ? "عجز" : tdf > .05 ? "أقل من الوصفة" : "مطابق"}</small></div></div>` : ""}
     <p class="cx-hint" style="margin:0 0 10px">الفعلي = المشكوك − المتبقي (نيّئ). الوصفة = الأصناف المباعة × جراماتها محوّلة إلى نيّئ بنسبة الهالك. <b>الفرق سالب (أحمر) = عجز</b>: خرج أكثر مما تبرّره الأصناف المباعة. قيمة الكيلو = مبيعات الأصناف ÷ الكيلوات النيّئة المستهلكة فعلاً.</p>`;
   table("#skh", "skewer" + T, [
-    { k: "day", t: "اليوم", f: r => `<b>${dLab(r.day)}</b>${r.test ? ` <span class="cx-tag test">تجريبي</span>` : ""}<br><small class="cx-hint">الشك: ${esc(r.by || "—")}${r.leftBy ? ` · المتبقي: ${esc(r.leftBy)}` : ""}${r[T].last ? `<br>آخر طلب <span class="tm">${tm(r[T].last)}</span>${closeGap(r, T) ? ` — قبل التقفيل بـ ${hrs(closeGap(r, T))}` : ""}` : ""}</small>`, x: r => r.day },
+    { k: "day", t: "اليوم", cls: "wrap", f: r => `<b>${dLab(r.day)}</b>${r.test ? ` <span class="cx-tag test">تجريبي</span>` : ""}<br><small class="cx-hint">الشك: ${esc(r.by || "—")}${r.leftBy ? ` · المتبقي: ${esc(r.leftBy)}` : ""}${r[T].last ? `<br>آخر طلب <span class="tm">${tm(r[T].last)}</span>${closeGap(r, T) ? ` — قبل التقفيل بـ ${hrs(closeGap(r, T))}` : ""}` : ""}</small>`, x: r => r.day },
     { k: "l", t: "المشكوك", num: 1, sv: r => r[T].loaded, f: r => `<span class="num">${nf(r[T].loaded, 1)}</span>${r[T].adds.length ? `<br><small class="cx-hint"><span class="num">${nf(r[T].open, 1)}</span> + <span class="num">${nf(r2(r[T].loaded - r[T].open), 1)}</span></small>` : ""}`, x: r => r[T].loaded },
     { k: "w", t: "المتبقي", num: 1, sv: r => r[T].left ?? -1, f: r => r[T].left == null ? "—" : `<span class="num">${nf(r[T].left, 1)}</span>`, x: r => r[T].left },
     { k: "c", t: "الفعلي", num: 1, sv: r => r[T].consumed ?? -1, f: r => r[T].consumed == null ? "—" : `<b class="num">${nf(r[T].consumed, 1)}</b>`, x: r => r[T].consumed },
     { k: "r", t: "الوصفة", num: 1, sv: r => r[T].theo, f: r => `<span class="num">${nf(r[T].theo, 1)}</span>`, x: r => r[T].theo },
-    { k: "d", t: "الفرق", num: 1, sv: r => r[T].diff ?? 0, f: r => diffTag(r[T]), x: r => r[T].diff },
+    { k: "d", t: "الفرق (كجم)", num: 1, sv: r => r[T].diff ?? 0, f: r => diffTag(r[T]).replace(" كجم", ""), x: r => r[T].diff },
     { k: "v", t: "المبيعات", num: 1, sv: r => r[T].v, f: r => `<span class="num">${nf(r[T].v)}</span>`, x: r => r[T].v },
     { k: "k", t: "قيمة الكيلو", num: 1, sv: r => r[T].perKg ?? -1, f: r => perKg(r[T].perKg), x: r => r[T].perKg },
     { k: "o", t: "آخر طلب", cls: "sk-hide", f: () => "", x: r => r[T].last ? tm(r[T].last) : "" }],

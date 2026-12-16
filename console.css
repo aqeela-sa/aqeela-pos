@@ -414,3 +414,4 @@ a.cx-ni{text-decoration:none;box-sizing:border-box}
 .eod-pdf .cx-tw{overflow:visible}.eod-pdf .cx-t{font-size:12.5px}.eod-pdf .cx-t th,.eod-pdf .cx-t td,.eod-pdf .cx-t tfoot td{padding:7px 5px}.eod-pdf .cx-card{padding:14px 14px}.eod-pdf .cx-tag{padding:2px 7px}
 #skh th[data-k="o"],#skh td.sk-hide{display:none}#skh .cx-t td,#skh .cx-t th{padding-inline:9px}
 #skh tfoot td:last-child{display:none}
+#skh td.wrap{min-width:150px}
