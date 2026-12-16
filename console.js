@@ -1528,7 +1528,7 @@ PAGES.skewer = async () => {
   $("#skb").innerHTML = `
     ${st.skNow ? `<div class="cx-note">محسوبة <b>بالوصفة الحالية</b> (هالك اللحم <span class="num">${ni(c.loss.meat)}%</span> · الدجاج <span class="num">${ni(c.loss.chicken)}%</span>) لكل الأيام، وليس بالوصفة التي كانت عند تقفيل كل يوم.</div>` : ""}
     <section class="sk2-sec"><div class="sk2-sh"><h2>${one ? `يوم ${dayN(st.a)} ${dFull(st.a)}` : `ملخص ${rLab(st.a, st.b)}`}</h2><p>الأرقام بالكيلوجرام النيّئ. الفعلي = المشكوك − المتبقي. الوصفة = الأصناف المباعة × وزنها بعد الشوي ÷ (1 − الهالك).</p></div>
-      <div class="sk2-kinds">${SK_KEYS.map(kindCard).join("")}</div></section>
+      <div class="sk2-kinds">${KO.map(kindCard).join("")}</div></section>
     ${notes.length ? `<section class="sk2-sec"><div class="sk2-sh"><h2>ملاحظات ذكية</h2></div><div class="cx-card sk2-notes">${notes.map(([k, h]) => `<div class="sk2-n ${k}">${h}</div>`).join("")}</div></section>` : ""}
     ${one ? (RR.length ? `<section class="sk2-sec"><div class="sk2-sh"><h2>تفاصيل اليوم</h2></div>${RR.map(dayBlock).join("")}</section>` : "") : `
     <section class="sk2-sec"><div class="sk2-sh"><h2>الأيام</h2><p>اضغط على أي يوم لعرض تفاصيله.</p></div>
