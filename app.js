@@ -6,9 +6,9 @@ import { firebaseConfig } from "./firebase-config.js";
 import { orderDays } from "./ordcache.js?v=1";
 import { loyCalc as loyCalcCore, LOY_EXP_DAYS } from "./loycalc.js?v=3";
 import { SK_T, SK_KEYS, skCfg, skLoaded } from "./skewer.js?v=4";
-import { perfTap, perfWait, perfBoot, perfSummary, perfDirty, perfReset } from "./perf.js?v=1";
+import { perfTap, perfWait, perfBoot, perfSummary, perfDirty, perfReset } from "./perf.js?v=2";
 
-const VERSION = "2.33.1";
+const VERSION = "2.33.2";
 /* the screen language (per device): Arabic or English; the receipt and kitchen ticket stay Arabic */
 const isEn = () => !!(window.aqLang && window.aqLang() === "en");
 const langLink = id => `<button type="button" class="link" id="${id}" data-noi18n style="color:var(--mut);font-size:14px">${isEn() ? "العربية" : "English"}</button>`;

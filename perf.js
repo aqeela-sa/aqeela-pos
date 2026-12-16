@@ -29,7 +29,8 @@ const q = (a, p) => { const s = [...a].sort((x, y) => x - y); return s[Math.min(
 /* the summary kept on the shift: per measure the count, median, slowest 10% and the worst, of the readings since `since` */
 export function perfSummary(since = 0) {
   const out = {};
-  for (const [k, a0] of Object.entries(D)) { const a = since ? a0.slice(-(since[k] ?? a0.length)) : a0; if (!a.length) continue;
+  /* the cashier's own readings only: the manager console's page timings on the same device («page:…») stay out of the shift */
+  for (const [k, a0] of Object.entries(D)) { if (k.startsWith("page:")) continue; const a = since ? a0.slice(-(since[k] ?? a0.length)) : a0; if (!a.length) continue;
     out[k] = { n: a.length, med: q(a, .5), p90: q(a, .9), max: Math.max(...a) }; }
   const ua = navigator.userAgent;
   out._dev = /iPad/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1) ? "iPad" : /iPhone/.test(ua) ? "iPhone" : /Android/.test(ua) ? "Android" : /Mac/.test(ua) ? "Mac" : /Windows/.test(ua) ? "Windows" : "?";
@@ -37,5 +38,6 @@ export function perfSummary(since = 0) {
   return out;
 }
 export const perfDirty = () => { const d = dirty; dirty = false; return d; };
-export const perfReset = () => { D = {}; save(); };
+/* after a shift closes: its readings start again; the console's page timings are kept */
+export const perfReset = () => { D = Object.fromEntries(Object.entries(D).filter(([k]) => k.startsWith("page:"))); save(); };
 export const perfRaw = () => D;

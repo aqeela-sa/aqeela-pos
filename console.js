@@ -5,7 +5,7 @@
 
 import { SK_T, SK_KEYS, skCfg, skDay, skRawG } from "./skewer.js?v=4";
 import { LOY_EXP_DAYS, LOY_EXP_FROM } from "./loycalc.js?v=3";
-import { perfAdd, perfRaw } from "./perf.js?v=1";
+import { perfAdd, perfRaw } from "./perf.js?v=2";
 const lyExp = c => c.expDays == null || c.expDays === "" ? LOY_EXP_DAYS : +c.expDays || 0;
 let A, root, ro, st;
 const $ = s => root.querySelector(s), $$ = s => [...root.querySelectorAll(s)];
