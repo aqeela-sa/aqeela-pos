@@ -7202,7 +7202,7 @@ async function connect(){
   sub("bankTx","bankTx", a => S.bankTx = a);
   sub("menuItems","menuItems", a => S.menuItems = a);
   sub("itemSales","itemSales", a => S.itemSales = a);
-  sub("ingredients","ingredients", a => { S.ingredients = a.sort((x,y) => (x.name < y.name ? -1 : 1)); if (S.itDraw) S.itDraw(); });
+  sub("ingredients","ingredients", a => { S.ingredients = a.sort((x,y) => (x.name < y.name ? -1 : 1)); const bx = document.getElementById("i_it"); if (S.itDraw && bx && bx.hidden) S.itDraw(); });
   sub("recipes","recipes", a => S.recipes = new Map(a.map(x => [x.id, x])));
   sub("ingCounts","ingCounts", a => S.ingCounts = a);
   sub("purchaseOrders","purchaseOrders", a => S.purchaseOrders = a);
