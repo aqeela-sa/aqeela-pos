@@ -114,8 +114,8 @@ service cloud.firestore {
     match /acc_platforms/{id}   { allow read, create, update: if isAdmin() || granted('platforms'); allow delete: if isAdmin(); }
     // daily summaries of the cashier's older days: written by the owner's copy, read wherever cashier figures are shown
     match /acc_posDays/{id}     { allow read: if isAdmin() || isPartner() || may(['pos', 'platforms', 'kitchen', 'ops']); allow write: if isAdmin(); }
-    // kitchen: ingredients (read by every invoice entry), recipes, ingredient counts and preparation batches
-    match /acc_ingredients/{id} { allow read: if anyone(); allow create, update: if isAdmin() || granted('kitchen'); allow delete: if isAdmin(); }
+    // kitchen: ingredients (read by every invoice entry; whoever enters invoices may add a new one from the invoice), recipes, ingredient counts and preparation batches
+    match /acc_ingredients/{id} { allow read: if anyone(); allow update: if isAdmin() || granted('kitchen'); allow create: if isAdmin() || granted('kitchen') || isStaff() || may(['invoices', 'buy', 'guide']); allow delete: if isAdmin(); }
     match /acc_recipes/{id}     { allow read: if isAdmin() || isPartner() || may(['kitchen', 'ops']); allow create, update: if isAdmin() || granted('kitchen'); allow delete: if isAdmin(); }
     match /acc_ingCounts/{id}   { allow read, create, update: if isAdmin() || may(['kitchen', 'ops']); allow delete: if isAdmin(); }
     match /acc_batches/{id}     { allow read, create, update: if isAdmin() || may(['kitchen', 'ops']); allow delete: if isAdmin(); }
