@@ -1729,7 +1729,7 @@ function bindInvoices(){
       S.invItems = (p.lines || []).map(l => ({ing:l.ing, q:l.q, a:r2(n(l.q) * n(l.p))})); itDraw(); toast("نُسخت أصناف الطلب؛ عدّل الكميات والمبالغ حسب الفاتورة"); }; }
   $("#i_sup").addEventListener("change", () => poDraw()); poDraw("");
   if ($("#i_it_add")) $("#i_it_add").onclick = () => { S.invItems = [...(S.invItems || []), {ing:"", q:"", a:""}]; itDraw(); };
-  S.invItems = null; itDraw();
+  S.invItems = null; itDraw(); S.itDraw = itDraw;   /* redrawn when the ingredients list arrives or changes (a fresh load opens the form before it) */
   $("#i_sp_on").onclick = () => { const auto = PG_BY[$("#i_pg").value] ? $("#i_pg").value : pgOfCat($("#i_cat").value); S.invSplit = [{k:auto, a:"", d:"", q:"", u:""}]; spDraw(); $("#i_sp [data-spd]").focus(); };
   $("#i_sp_off").onclick = () => { S.invSplit = null; spDraw(); };
   $("#i_sp_add").onclick = () => { const last = S.invSplit[S.invSplit.length - 1]; S.invSplit.push({k: last ? last.k : pgOfCat($("#i_cat").value), a:"", d:"", q:"", u:""}); spDraw(); const L = document.querySelectorAll("#i_sp [data-spd]"); if (L.length) L[L.length - 1].focus(); };
@@ -7202,7 +7202,7 @@ async function connect(){
   sub("bankTx","bankTx", a => S.bankTx = a);
   sub("menuItems","menuItems", a => S.menuItems = a);
   sub("itemSales","itemSales", a => S.itemSales = a);
-  sub("ingredients","ingredients", a => S.ingredients = a.sort((x,y) => (x.name < y.name ? -1 : 1)));
+  sub("ingredients","ingredients", a => { S.ingredients = a.sort((x,y) => (x.name < y.name ? -1 : 1)); if (S.itDraw) S.itDraw(); });
   sub("recipes","recipes", a => S.recipes = new Map(a.map(x => [x.id, x])));
   sub("ingCounts","ingCounts", a => S.ingCounts = a);
   sub("purchaseOrders","purchaseOrders", a => S.purchaseOrders = a);
