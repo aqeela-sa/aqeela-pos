@@ -8,7 +8,7 @@ import { loyCalc as loyCalcCore, LOY_EXP_DAYS } from "./loycalc.js?v=3";
 import { SK_T, SK_KEYS, skCfg, skLoaded } from "./skewer.js?v=4";
 import { perfTap, perfWait, perfBoot, perfSummary, perfDirty, perfReset } from "./perf.js?v=2";
 
-const VERSION = "2.34.1";
+const VERSION = "2.35.0";
 /* the screen language (per device): Arabic or English; the receipt and kitchen ticket stay Arabic */
 const isEn = () => !!(window.aqLang && window.aqLang() === "en");
 const langLink = id => `<button type="button" class="link" id="${id}" data-noi18n style="color:var(--mut);font-size:14px">${isEn() ? "العربية" : "English"}</button>`;
@@ -167,7 +167,21 @@ const days = orderDays(F, db, { name: "aq-days-pos", today: () => bizDay(), rev:
 /* every order write carries «upd» (the server's time), so the devices that keep past days learn which orders changed */
 const ordSet = o => F.setDoc(D("orders", o.id), { ...o, savedAt: F.serverTimestamp(), upd: F.serverTimestamp() });
 const ordUpd = (id, u) => F.updateDoc(D("orders", id), { ...u, upd: F.serverTimestamp() });
-function fire(p, what) { p.catch(e => { console.error(what, e); toast(`تعذّر الحفظ (${what}): ${e.code || e.message}`, true); }); return p; }
+function fire(p, what) { p.catch(e => { console.error(what, e); errLog("save:" + what, e); toast(`تعذّر الحفظ (${what}): ${e.code || e.message}`, true); }); return p; }
+/* ---------- سجل الأخطاء الصامت ----------
+   أي خطأ يحدث في الجهاز (في الكود، أو حفظ رُفض) يُحفظ في الجهاز بوقته وإصداره والشاشة، ويُرفق بالوردية المفتوحة (shifts/{id}.errs)
+   كل 10 دقائق في كتابة مستقلة لا تؤثر على غيرها، فتُعرف الأخطاء التي حدثت فعلاً على آيباد الشاحنة وتُصلَح. لا يظهر شيء للكاشير. */
+const ERRK = "aq_errs";
+let errDirty = false;
+function errLog(where, e) {
+  try { const a = JSON.parse(localStorage.getItem(ERRK) || "[]"), m = String((e && (e.code || e.message)) || e || "").slice(0, 200);
+    const last = a[a.length - 1]; if (last && last.m === m && last.w === where && Date.now() - last.t < 5e3) return; /* the same error repeating */
+    a.push({ t: Date.now(), w: String(where).slice(0, 40), m, s: String((e && e.stack) || "").split("\n").slice(0, 3).join(" | ").slice(0, 300), v: VERSION, view: S.view || "" });
+    localStorage.setItem(ERRK, JSON.stringify(a.slice(-30))); errDirty = true; } catch {}
+}
+addEventListener("error", e => { if (e.message) errLog("error", e.error || e.message); });
+addEventListener("unhandledrejection", e => errLog("promise", e.reason));
+const errsSince = t => { try { return JSON.parse(localStorage.getItem(ERRK) || "[]").filter(x => x.t >= (t || 0)); } catch { return []; } };
 
 addEventListener("online", () => { S.online = true; drawTop(); kdsNet(); });
 addEventListener("keydown", e => { if (S.view === "pin" && !$("#ov") && $("#dots") && S.pinKey && !e.metaKey && !e.ctrlKey) S.pinKey(e.key); });
@@ -998,7 +1012,11 @@ function custBind(inpSel, boxSel, nameSel) {
    (اتصال يُرسل للمطبخ، أو توصيل بالمندوب) إلا باستثناء برمز المدير، ويُحفظ الاستثناء على الطلب (noShowOk) وفي سجل الموافقات.
    الطلب المدفوع حالاً لا يُحظر: يظهر للكاشير تنبيه السجل فقط. place(x): يحفظ الطلب، back(): رجوع بدون حفظ */
 const NOSHOW_BLOCK = 1;
-async function noShowGate(ph, place, back, btn) {
+async function noShowGate(ph, place0, back, btn) {
+  /* saving never leaves the send button stuck: an unexpected failure says so and the cashier can press again */
+  const place = x => { try { place0(x); } catch (e) { console.error(e); errLog("send", e);
+    if (!S.cart.lines.length) { closeModal(); toast(`أُرسل الطلب ✓ (${e.message || e})`, true); return; } /* already saved: the cart was emptied */
+    toast(`لم يُرسل الطلب: ${e.message || e} — اضغط مرة أخرى`, true); back(); } };
   if (!/^05\d{8}$/.test(ph)) return place();
   let r; try { r = await loyFetch(ph, 3000); } catch { r = { L: loyLocal(ph, []), cache: true }; }
   /* the window was closed (رجوع) while the history was being checked: nothing is saved */
@@ -1166,7 +1184,21 @@ function keepLocal(o) {
   const t = S.today.find(x => x.id === o.id); if (t) Object.assign(t, o); else if (o.day === bizDay()) S.today = [{ ...o, _pending: true }, ...S.today];
   const h = S.shiftOrders.find(x => x.id === o.id); if (h) Object.assign(h, o); else if (S.shift && o.shiftId === S.shift.id) S.shiftOrders = [o, ...S.shiftOrders];
 }
+/* a sale never leaves the cashier stuck: if something unexpected fails while recording it, the button comes back with a clear
+   message (nothing was saved), or, if the order was already saved, the screen moves on to the next order */
+let CSAVED = false; /* set the moment the order is handed to Firebase */
 async function complete(method, given, change, ord, pays) {
+  CSAVED = false;
+  try { return await completeCore(method, given, change, ord, pays); }
+  catch (e) {
+    console.error("complete", e); errLog("complete", e);
+    if (CSAVED) { if (!ord && S.cart.lines.length) { S.cart = { type: null, lines: [], discount: null, sel: null }; ls.set("cart", null); try { drawCart(); drawMenu(); } catch {} }
+      closeModal(); try { drawTop(); } catch {} toast(`حُفظ الطلب ✓ (تعذّر عرض شاشة الإتمام: ${e.message || e})`, true); return; }
+    ["#pok", "#sok"].forEach(s => { const b = $(s); if (b) b.disabled = false; });
+    toast(`لم يُسجَّل الطلب: ${e.message || e} — اضغط مرة أخرى`, true);
+  }
+}
+async function completeCore(method, given, change, ord, pays) {
   /* ord: طلب مفتوح (أُرسل للمطبخ أو مع المندوب بدون دفع) يُدفع الآن. pays: أجزاء الدفع المقسّم */
   const cashIn = method === "cash" || (pays || []).some(p => p.m === "cash");
   if (ord) {
@@ -1178,7 +1210,7 @@ async function complete(method, given, change, ord, pays) {
     { const lr_ = ord.phone && loyCfg().on ? LOY.get(ord.phone) : null;
       if (lr_ && !lr_.cache && Date.now() - lr_.t < 30 * 60e3) { const k = loyCalc([...loyLocal(ord.phone, lr_.L).filter(x => x.id !== ord.id), { ...ord, ...u }], loyCfg(), !!ord.test); u.loy = { s: k.stamps, of: k.every, r: k.rewards, x: k.next || "" }; } }
     const o = Object.assign(ord, u); o.code = receiptCode(o); u.code = o.code;
-    fire(perfWait("save", ordUpd(o.id, u)), "دفع الطلب"); keepLocal(o); drawTop();
+    fire(perfWait("save", ordUpd(o.id, u)), "دفع الطلب"); CSAVED = true; keepLocal(o); drawTop();
     showDone(o); if (S.device.autoPrint) autoPrint(o, { receipt: true, drawer: cashIn });
     return;
   }
@@ -1188,7 +1220,7 @@ async function complete(method, given, change, ord, pays) {
   { const lr_ = o.phone && loyCfg().on ? LOY.get(o.phone) : null;
     if (lr_ && !lr_.cache && Date.now() - lr_.t < 30 * 60e3) { const k = loyCalc([...loyLocal(o.phone, lr_.L).filter(x => x.id !== o.id), o], loyCfg(), !!o.test); o.loy = { s: k.stamps, of: k.every, r: k.rewards, x: k.next || "" }; } }
   o.code = receiptCode(o);
-  fire(perfWait("save", ordSet(o)), "الطلب");
+  fire(perfWait("save", ordSet(o)), "الطلب"); CSAVED = true;
   keepLocal(o);
   resetCart();
   showDone(o);
@@ -2058,7 +2090,9 @@ function setShift(sh) {
   }, e => console.error(e));
 }
 /* the speed readings go on the open shift every 10 minutes (one small write), and with the close */
-setInterval(() => { if (S.shift && S.shift.status !== "closed" && perfDirty()) F.updateDoc(D("shifts", S.shift.id), { perf: perfSummary() }).catch(() => {}); }, 10 * 60e3);
+setInterval(() => { if (S.shift && S.shift.status !== "closed" && perfDirty()) F.updateDoc(D("shifts", S.shift.id), { perf: perfSummary() }).catch(() => {});
+  /* the errors of this shift, in a write of their own: if it is refused nothing else is affected */
+  if (S.shift && S.shift.status !== "closed" && errDirty) { errDirty = false; const errs = errsSince(S.shift.openedAt); if (errs.length) F.updateDoc(D("shifts", S.shift.id), { errs }).catch(() => {}); } }, 10 * 60e3);
 function saveShift() { const sh = { ...S.shift, updatedAt: Date.now() }; S.shift = sh; ls.set("shift", sh); fire(F.setDoc(D("shifts", sh.id), sh), "الوردية"); }
 
 function drawOpenShift() {
@@ -2589,13 +2623,17 @@ const edited = new Set();
   if (e.isTrusted && x && /^(INPUT|TEXTAREA|SELECT)$/.test(x.tagName) && x.type !== "search" && !/بحث/.test(x.placeholder || "")) edited.add(x); }, true));
 addEventListener("hashchange", () => edited.clear());
 const formDirty = () => [...edited].some(e => e.isConnected && e.offsetParent && !e.disabled);
+/* the sales screen updates only after 2 minutes with no touch: a reload takes a few seconds and must never land between two
+   customers in a busy hour (a cashier who just finished an order is often about to start the next one) */
+const POS_IDLE = 120e3;
 const updBusy = () => !!(S.cart?.lines?.length || $("#ov") || S.pending
+  || (!/^#\/admin/.test(location.hash) && S.view === "pos" && Date.now() - lastAct < POS_IDLE)
   || (/^#\/admin/.test(location.hash) && (Date.now() - lastAct < 60e3 || formDirty() || document.querySelector(".cx-drawer.open, .cx-dr.open, [role=dialog]:not([hidden])")))
   || (document.activeElement && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)));
 async function tryUpdate() {
   if (!UPD) return;
   if (updBusy()) {
-    if (!$("#updbar")) { const b = document.createElement("div"); b.id = "updbar"; b.className = "updbar"; b.innerHTML = `${ic("refresh")}<span>تحديث جديد (<span class="num">${esc(UPD)}</span>) — ${/^#\/admin/.test(location.hash) ? "يُطبَّق تلقائياً بعد دقيقة بلا استخدام، وما كتبته ولم تحفظه لا يضيع" : "سيُطبَّق تلقائياً بعد هذا الطلب"}</span>`; document.body.append(b); }
+    if (!$("#updbar")) { const b = document.createElement("div"); b.id = "updbar"; b.className = "updbar"; b.innerHTML = `${ic("refresh")}<span>تحديث جديد (<span class="num">${esc(UPD)}</span>) — ${/^#\/admin/.test(location.hash) ? "يُطبَّق تلقائياً بعد دقيقة بلا استخدام، وما كتبته ولم تحفظه لا يضيع" : "يُطبَّق تلقائياً في أول دقيقتين بلا طلبات — لا يقطع البيع"}</span>`; document.body.append(b); }
     clearTimeout(updBusyT); updBusyT = setTimeout(tryUpdate, 20e3); return;
   }
   /* حماية من تكرار إعادة التحميل: إن أُعيد التحميل لنفس الإصدار قبل أقل من 5 دقائق ولم يصل بعد، ننتظر بدل الدوران */
