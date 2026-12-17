@@ -1,9 +1,10 @@
 /* يحفظ ملفات الكاشير في الآيباد: يفتح فوراً ويعمل بدون إنترنت.
-   - الصفحة نفسها: الشبكة أولاً (لتصل التحديثات)، وإن تأخرت الشبكة أكثر من ثانية ونصف يُعرض المحفوظ ويُحفظ الجديد للمرة القادمة.
+   - صفحة الكاشير: المحفوظة فوراً (لا انتظار للشبكة عند الفتح)، وتُحدَّث من الشبكة في الخلفية. التحديث التلقائي في app.js يحفظ الصفحة الجديدة قبل إعادة التحميل.
+   - الصفحات الأخرى (شاشة العميل…): الشبكة أولاً، وإن تأخرت أكثر من ثانية ونصف يُعرض المحفوظ.
    - الملفات ذات رقم الإصدار (?v=): المحفوظ أولاً، فهي لا تتغير أبداً تحت الرقم نفسه — هذا ما يجعل الفتح فورياً.
    - باقي الملفات الثابتة (الخطوط، مكتبة Firebase، الأيقونات): المحفوظ فوراً، ويُحدَّث من الشبكة في الخلفية.
    - فحص التحديث (?u=): الشبكة دائماً. */
-const CACHE = "aq-pos-v141";
+const CACHE = "aq-pos-v142";
 const SHELL = ["./", "index.html", "fb.js", "firebase-config.js", "vendor/firebase.js", "manifest.webmanifest", "icons/icon-192.png", "icons/icon-512.png", "icons/apple-touch-icon.png", "icons/logo.png", "fonts/plex-arabic-400.woff2", "fonts/plex-latin-400.woff2", "fonts/plex-arabic-500.woff2", "fonts/plex-latin-500.woff2", "fonts/plex-arabic-600.woff2", "fonts/plex-latin-600.woff2", "fonts/plex-arabic-700.woff2", "fonts/plex-latin-700.woff2"];
 const SLOW_PAGE = 1500;
 self.addEventListener("install", e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(warm).catch(() => {}).then(() => self.skipWaiting())); });
@@ -36,6 +37,8 @@ async function pageReq(e, u) {
   const c = await caches.open(CACHE), main = u.pathname.endsWith("/") || u.pathname.endsWith("/index.html");
   const key = main ? new URL("index.html", self.registration.scope).href : u.origin + u.pathname;
   const net = fetch(u.origin + u.pathname, { cache: "no-cache" }).then(async r => { if (r.ok) { await c.put(key, r.clone()); if (main) e.waitUntil(warm()); } return r; });
+  /* the cashier page: the saved copy at once; the network refreshes it in the background for next time */
+  if (main) { const hit = (await c.match(key)) || (await c.match("./")); if (hit) { e.waitUntil(net.catch(() => {})); return hit; } }
   try { return await Promise.race([net, new Promise((_, no) => setTimeout(() => no(0), SLOW_PAGE))]); }
   catch { e.waitUntil(net.catch(() => {})); return (await c.match(key)) || (main && (await c.match("./"))) || net; }
 }

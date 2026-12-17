@@ -8,7 +8,7 @@ import { loyCalc as loyCalcCore, LOY_EXP_DAYS } from "./loycalc.js?v=3";
 import { SK_T, SK_KEYS, skCfg, skLoaded } from "./skewer.js?v=4";
 import { perfTap, perfWait, perfBoot, perfSummary, perfDirty, perfReset } from "./perf.js?v=2";
 
-const VERSION = "2.35.0";
+const VERSION = "2.35.1";
 /* the screen language (per device): Arabic or English; the receipt and kitchen ticket stay Arabic */
 const isEn = () => !!(window.aqLang && window.aqLang() === "en");
 const langLink = id => `<button type="button" class="link" id="${id}" data-noi18n style="color:var(--mut);font-size:14px">${isEn() ? "العربية" : "English"}</button>`;
@@ -349,7 +349,7 @@ function drawPin() {
   S.pinKey = k => { if (/^\d$/.test(k) && pin.length < 4) { pin += k; dots(); if (pin.length === 4) check(); } else if (k === "Backspace") { pin = pin.slice(0, -1); dots(); } };
   $("#pdev") && ($("#pdev").onclick = () => askManager("إعدادات الجهاز", openDevice));
   $("#pkds").onclick = openKds; $("#pbrd").onclick = openBoard;
-  $("#pup") && ($("#pup").onclick = async () => { try { const r = await navigator.serviceWorker?.getRegistration(); await r?.update(); } catch {} location.reload(); });
+  $("#pup") && ($("#pup").onclick = () => freshReload());
   $("#lo").onclick = () => { if (S.shift) return toast("قفّل الوردية المفتوحة أولاً", true); askManager("خروج الجهاز من الحساب", () => F.signOut(auth)); };
   if ($("#toadm")) $("#toadm").onclick = openAdmin;
 }
@@ -1545,7 +1545,7 @@ function drawKds() {
     <div class="kds-go" id="kdsgo"><div><div class="logo"><img src="icons/logo.png" alt=""></div><h2>شاشة المطبخ</h2><p>اضغط «ابدأ» لتشغيل صوت الطلبات وإبقاء الشاشة مضيئة.</p><button class="btn" id="kdsgob">ابدأ</button></div></div>`;
   $("#kdsgob").onclick = () => { beep("new"); kdsWakeOn(); $("#kdsgo").remove(); };
   $("#kdsx").onclick = exitKds;
-  $("#kdsrl").onclick = async () => { try { const r = await navigator.serviceWorker?.getRegistration(); await r?.update(); } catch {} location.reload(); };
+  $("#kdsrl").onclick = () => freshReload();
   kdsNet(); drawKdsBody();
 }
 function kdsNet() {
@@ -1809,7 +1809,7 @@ function openMore() {
   $("#m-dev").onclick = () => askManager("إعدادات الجهاز", openDevice);
   $("#m-adm") && ($("#m-adm").onclick = openAdmin);
   $("#m-up").onclick = async () => { if (S.pending && !confirm("هناك طلبات لم تُرسل بعد. ستبقى محفوظة في الجهاز وتُرسل لاحقاً. هل تريد التحديث؟")) return;
-    try { const r = await navigator.serviceWorker?.getRegistration(); await r?.update(); } catch {} location.reload(); };
+    freshReload(); };
 }
 function openDevice() {
   const d = S.device;
@@ -2640,6 +2640,17 @@ async function tryUpdate() {
   let last = {}; try { last = JSON.parse(sessionStorage.getItem("aq-upd") || "{}"); } catch {}
   if (last.v === UPD && Date.now() - last.t < 300e3) { UPD = null; return; }
   try { sessionStorage.setItem("aq-upd", JSON.stringify({ v: UPD, t: Date.now() })); } catch {}
+  freshReload();
+}
+/* صفحة الكاشير تُفتح فوراً من المحفوظ في الجهاز (sw.js)، لذلك قبل أي إعادة تحميل للتحديث تُحفظ أحدث نسخة من الصفحة أولاً،
+   فتفتح إعادة التحميل على الإصدار الجديد مباشرة. بدون إنترنت تُعاد الصفحة المحفوظة كما هي. */
+async function freshReload() {
+  try {
+    const r = await fetch(`index.html?u=${Date.now()}`, { cache: "no-store" });
+    if (r.ok && window.caches) { const html = await r.text(), key = new URL("index.html", location.href).href;
+      for (const k of (await caches.keys()).filter(k => k.startsWith("aq-pos-")))
+        await (await caches.open(k)).put(key, new Response(html, { headers: { "Content-Type": "text/html; charset=utf-8" } })); }
+  } catch {}
   try { const r = await navigator.serviceWorker?.getRegistration(); await r?.update(); } catch {}
   location.reload();
 }
