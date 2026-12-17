@@ -2101,15 +2101,20 @@ function bindRecon(){
 function reconCum(all, cash){
   const t = today(), fk = cash ? "cashApproved" : "bankApproved", dk = cash ? "cDiff" : "bDiff";
   let anchor = null; for (const r of all){ if (r.date > t) break; const rc = S.recon.get(r.date); if (rc && rc[fk] && (cash ? r.ac : r.ab) != null) anchor = r; }
-  /* an approval accepts the day's difference as it stood (kept with it); if that day's figures change later (a statement imported
-     again, an invoice edited), only the change since the approval is carried forward. An approval saved before this was kept
-     counts as approved at zero. */
-  const by = new Map(); let cum = 0, last = null, carry = 0;
-  if (anchor){ const rc = S.recon.get(anchor.date) || {}, ak = cash ? "cashApprovedDiff" : "bankApprovedDiff", now = anchor[dk];
-    if (now != null){ carry = r2(now - (has(rc[ak]) ? n(rc[ak]) : 0)); if (Math.abs(carry) < 0.005) carry = 0; }
+  /* an approval accepts the day's difference as it stood (kept with it); if an approved day's figures change later (a statement
+     imported again, an invoice edited, a pass-through transfer linked to its counterpart), the change since its approval is carried
+     forward. Changes on all approved days up to the anchor are summed, so an amount that moved from one approved day to another
+     (e.g. a pass-through transfer of 15,000 in on one day and out on the next) cancels out instead of showing as a difference.
+     An anchor approval saved before the difference was kept counts as approved at zero; older such approvals are left as they are. */
+  const by = new Map(), chg = new Map(); let cum = 0, last = null, carry = 0;
+  if (anchor){ const ak = cash ? "cashApprovedDiff" : "bankApprovedDiff";
+    for (const r of all){ if (r.date > anchor.date) break; const rc = S.recon.get(r.date); if (!rc || !rc[fk] || r[dk] == null) continue;
+      if (!has(rc[ak]) && r.date !== anchor.date) continue;
+      const c = r2(r[dk] - (has(rc[ak]) ? n(rc[ak]) : 0)); if (Math.abs(c) >= 0.005){ chg.set(r.date, c); carry = r2(carry + c); } }
+    if (Math.abs(carry) < 0.005) carry = 0;
     if (carry){ cum = carry; last = anchor; by.set(anchor.date, cum); } }
   if (anchor) for (const r of all){ if (r.date <= anchor.date || r.date > t) continue; if (r[dk] != null){ cum = r2(cum + r[dk]); last = r; by.set(r.date, cum); } }
-  return {anchor, by, cum, last, carry};
+  return {anchor, by, cum, last, carry, chg};
 }
 function renderReconList(){
   const el = $("#list"); if (!el) return;
@@ -2129,7 +2134,7 @@ function renderReconList(){
   const first = rows[0], last = rows.filter(r => r.date <= t).pop() || rows[rows.length-1];
   const lastAct = [...rows].reverse().find(r => cash ? r.ac != null : r.ab != null);
   const CU = reconCum(all, cash), apK = cash ? "cashApproved" : "bankApproved";
-  const cumCell = r => (S.recon.get(r.date) || {})[apK] && CU.anchor && r.date <= CU.anchor.date ? `<div class="by">✓ معتمدة${CU.carry && r.date === CU.anchor.date ? ` · تغيّر بعد الاعتماد <span class="num">${CU.carry > 0 ? "+" : ""}${fmt(CU.carry)}</span>` : ""}</div>` : CU.by.has(r.date) ? `<div class="by">تراكمي <span class="num">${CU.by.get(r.date) > 0 ? "+" : ""}${fmt(CU.by.get(r.date))}</span></div>` : "";
+  const cumCell = r => (S.recon.get(r.date) || {})[apK] && CU.anchor && r.date <= CU.anchor.date ? `<div class="by">✓ معتمدة${CU.chg.has(r.date) ? ` · تغيّر بعد الاعتماد <span class="num">${CU.chg.get(r.date) > 0 ? "+" : ""}${fmt(CU.chg.get(r.date))}</span>` : ""}${r.date === CU.anchor.date && CU.chg.size > 1 ? ` · الصافي <span class="num">${CU.carry > 0 ? "+" : ""}${fmt(CU.carry)}</span>` : ""}</div>` : CU.by.has(r.date) ? `<div class="by">تراكمي <span class="num">${CU.by.get(r.date) > 0 ? "+" : ""}${fmt(CU.by.get(r.date))}</span></div>` : "";
   const cumNote = !CU.anchor ? `<div class="note" style="margin-bottom:14px">لا توجد مطابقة ${cash ? "خزنة" : "بنك"} معتمدة بعد. افتح اليوم الذي طابقته وتأكدت منه وفعّل «اعتماد المطابقة»، ليظهر الفرق التراكمي منذه.</div>`
     : `<div class="note ${Math.abs(CU.cum) < 0.005 ? "" : CU.cum > 0 ? "" : "warn"}" style="margin-bottom:14px">منذ آخر مطابقة معتمدة <b class="num">${dmy(CU.anchor.date)}</b>${CU.last ? ` حتى <b class="num">${dmy(CU.last.date)}</b>` : ""}: الفرق التراكمي ${diff(CU.last ? CU.cum : 0)}
       ${!CU.last || Math.abs(CU.cum) < 0.005 ? " — كل الحركات منذ الاعتماد مطابقة." : cash
