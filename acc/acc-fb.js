@@ -208,7 +208,6 @@ const deviceLabel = () => { const u = navigator.userAgent || "";
 const userApi = {
   id: async () => current ? current.uid : "",
   can: async () => !!current && (["admin", "staff"].includes(roleOf(current)) || (roleOf(current) === "member" && member.role !== "partner")),
-  email: async () => current ? (current.email || "").toLowerCase() : "",
   member: () => member,
   legacy: () => roleOf(current) === "staff",
   isOwner: async () => roleOf(current) === "admin",
