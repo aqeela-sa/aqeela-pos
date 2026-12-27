@@ -420,3 +420,7 @@
 .fl .fl-bar{display:grid;grid-template-columns:repeat(5,1fr);gap:4px}.fl .fl-bar i{height:7px;border-radius:4px;background:var(--line)}.fl .fl-bar i.on{background:var(--ink)}.fl .fl-bar.done i.on{background:#1B7A57}.fl .fl-bar.cancelled i{background:var(--line)}
 /* an account with this page alone: no menus around it */
 [data-flow="only"] #pxbot,[data-flow="only"] #pxnav,[data-flow="only"] #px_menu,[data-flow="only"] #px_find2,[data-flow="only"] .px-neww{display:none!important}
+.fl .fl-hand{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:12px;border-radius:12px;background:var(--head,#F7F7F8);border:1px solid var(--line)}.fl .fl-hand #fh_n,.fl .fl-hand .btn{grid-column:1/-1}.fl .fl-hand .btn{height:48px;font-size:16px;justify-content:center}
+@media (min-width:640px){.fl .fl-hand{grid-template-columns:2fr 1fr 1fr auto}.fl .fl-hand #fh_n,.fl .fl-hand .btn{grid-column:auto}}
+.fl .fl-h{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
+.fl .fl-pick{width:100%;min-height:48px;padding:8px 4px;border:0;border-bottom:1px solid var(--line);background:none;color:inherit;font:inherit;text-align:start;cursor:pointer}

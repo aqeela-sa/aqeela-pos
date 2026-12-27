@@ -58,6 +58,60 @@ async function flPatch(p, patch, act, msg){
   } finally { flBusy = false; }
 }
 
+/* ================= قائمة أصناف الشراء =================
+   What is really bought, as the shops sell it (carton, tray, tin), apart from the kitchen's ingredients (the spices of the old
+   mixes stay there only). The first list was taken from the invoices of 11–12/2026: the buyer's items first, by how often he
+   bought them, then what others buy. The owner edits it from the page; it is then kept in settings.buyItems.
+   {id, name, unit, ing: the ingredient it enters the stock as (by name here, by id once edited), f: how much of the
+   ingredient's unit is in one bought unit}. */
+const FL_SEED = [["k1","بطاطس الجوف 4×2.5 كجم","كرتون","بطاطس",10],["k2","خبز أبيض وسط","حبة"],["k3","طماطم","كجم","طماطم"],["k4","خس","كجم","خس"],["k5","جبن برايد شرائح 170 جم","حبة","جبن برايد شرائح"],
+  ["k6","زيت عافية ذرة 1.5 لتر","حبة","زيت عافية"],["k7","بيض","صينية","بيض"],["k8","بيبسي 240 مل","كرتون","بيبسي"],["k9","ديو 240 مل","كرتون","ديو"],["k10","ميرندا حمضيات 240 مل","كرتون","ميراند كانز سيتروس"],
+  ["k11","قفازات سوداء XL","علبة","قفازات يد"],["k12","قفازات شفافة XL","علبة","قفازات يد"],["k13","ورق زبدة (دجاج)","كرتون","ورق زبده"],["k14","كوب شوربة أبيض 12 أونصة","ربطة","كوب شوربة أرنون"],["k15","طحينية الجميل 10 كجم","تنكة","طحينية جميل"],
+  ["k16","زيت قلي 17 لتر","تنكة"],["k17","ملح 4 كجم","حبة","ملح",4],["k18","بيبسي دايت 320 مل","كرتون"],["k19","كاتشب 5 كجم","حبة","كتشاب"],["k20","أكياس ورقية بيضاء رقم 2","ربطة","اكياس ورقية"],["k21","أكياس نفايات 70 جالون","حبة","كيس نفايا"],
+  ["k22","مزيل دهون","حبة","مزيل دهون"],["k23","كمامات سوداء","علبة","قناع وجه أسود"],["k24","ماكسي رول","رول"],["k25","رقائق ألومنيوم 45 سم","حبة"],["k26","كوب صلصة أسود 2 أونصة (100 حبة)","علبة"],["k27","مسحوق الكيك","كيس","مسحوق الكيك"],["k28","خميرة 500 جم","حبة"],
+  ["k29","لفات حرارية للطابعة 80 مم","كرتون"],["k30","فلفل أسود مطحون","كجم","فلفل أسود"],["k31","بابريكا مطحونة","كجم","بابريكا"],["k32","بصل","كجم","بصل"],
+  ["k33","دجاج شاورما","كجم","دجاج شاورما"],["k34","لحم شاورما","كجم","لحم شاورما"],["k35","شحم","كجم","شحم"],["k36","غاز","أسطوانة"],["k37","ماء 330 مل","كرتون"]];
+const FL_UNITS = ["كجم","حبة","كرتون","علبة","كيس","ربطة","صينية","تنكة","لتر","أسطوانة","رول","درزن"];
+const flKey = v => String(v || "").replace(/[إأآ]/g, "ا").replace(/ة/g, "ه").replace(/ى/g, "ي").replace(/\s+/g, " ").trim();
+function flCatalog(){
+  const L = S.settings && S.settings.buyItems, byName = nm => ((S.ingredients || []).find(g => flKey(g.name) === flKey(nm)) || {}).id || "";
+  return Array.isArray(L) ? L : FL_SEED.map(([id, name, unit, ing, f]) => ({id, name, unit, ing: ing ? byName(ing) : "", f: f || 1}));
+}
+/* the list a request is made from: the list above, then what was written by hand in earlier requests; the most requested first */
+function flItems(){
+  const C = flCatalog(), names = new Set(C.map(x => flKey(x.name))), c = new Map(), past = new Map();
+  [...flAll()].filter(p => p.stage !== "cancelled").sort((a, b) => flAt(b) < flAt(a) ? -1 : 1).slice(0, 40).forEach(p => (p.lines || []).forEach(l => { const k = l.cat || "h:" + flKey(l.name); c.set(k, (c.get(k) || 0) + 1);
+    if (!l.cat && !names.has(flKey(l.name)) && !past.has(k)) past.set(k, {id:k, name:l.name, unit:l.unit, ing:l.ing || "", f:l.f || 1, hand:true}); }));
+  return [...C, ...past.values()].map((x, i) => ({x, i, c:c.get(x.id) || 0})).sort((a, b) => b.c - a.c || a.i - b.i).map(z => z.x);
+}
+const flSaveList = async L => { const base = {...S.settings}; delete base.id; const ok = await write(() => setSettingsDoc({...base, buyItems:L, ...stamp()}), "حُفظت القائمة"); if (ok) S.settings.buyItems = L; return ok; };
+function flList(){
+  const L = flCatalog();
+  $("#sheet").innerHTML = `<div class="entry fl"><h3 style="margin:0">قائمة أصناف الشراء</h3><p class="small muted" style="margin:0">هذه القائمة تظهر لمدير الفرع عند الطلب. اضغط الصنف لتعديله. الأكثر طلباً يصعد إلى الأعلى وحده.</p>
+    <button class="btn fl-2" type="button" id="fk_add">+ إضافة صنف للقائمة</button>
+    ${L.map(x => `<button type="button" class="fl-l fl-pick" data-fk="${esc(x.id)}"><b>${esc(x.name)}</b><span class="small muted">${esc(x.unit)}</span></button>`).join("")}
+    <button class="btn ghost fl-2" type="button" id="fk_x">إغلاق</button></div>`;
+  $("#modal").classList.add("open"); $("#fk_x").onclick = () => { closeModal(); flDraw(true); }; $("#fk_add").onclick = () => flListEdit(null);
+  document.querySelectorAll("[data-fk]").forEach(b => b.onclick = () => flListEdit(b.dataset.fk));
+}
+function flListEdit(id){
+  const L = flCatalog().map(x => ({...x})), x = id ? L.find(z => z.id === id) : {id:"k" + flId(), name:"", unit:"كرتون", ing:"", f:1}; if (!x) return;
+  const G = (S.ingredients || []).filter(g => !ktIsPrep(g)), U = FL_UNITS.includes(x.unit) ? FL_UNITS : [x.unit, ...FL_UNITS];
+  $("#sheet").innerHTML = `<form class="entry fl" id="ffk"><h3 style="margin:0">${id ? "تعديل صنف" : "صنف جديد في القائمة"}</h3>
+    <label>اسم الصنف كما يُطلب<input id="fk_n" maxlength="60" required autocomplete="off" value="${esc(x.name)}"></label>
+    <label>وحدة الشراء<select id="fk_u">${U.map(u => `<option ${u === x.unit ? "selected" : ""}>${esc(u)}</option>`).join("")}</select></label>
+    <label>يدخل المخزون باسم (اختياري)<select id="fk_g"><option value="">لا يدخل المخزون</option>${G.map(g => `<option value="${esc(g.id)}" ${g.id === x.ing ? "selected" : ""}>${esc(g.name)}</option>`).join("")}</select></label>
+    <label id="fk_fw"><span id="fk_fl"></span><input id="fk_f" inputmode="decimal" autocomplete="off" value="${flQ(x.f || 1)}"></label>
+    <button class="btn fl-big" type="submit">حفظ</button>${id ? `<button class="btn danger fl-2" type="button" id="fk_d">حذف من القائمة</button>` : ""}<button class="btn ghost fl-2" type="button" id="fk_b">رجوع</button></form>`;
+  const hint = () => { const g = G.find(z => z.id === $("#fk_g").value); $("#fk_fw").hidden = !g; if (g) $("#fk_fl").textContent = `كم ${g.unit || "وحدة"} في كل ${$("#fk_u").value}؟`; };
+  $("#fk_g").onchange = $("#fk_u").onchange = hint; hint(); $("#fk_b").onclick = flList;
+  if ($("#fk_d")) armDelete($("#fk_d"), async () => { if (await flSaveList(L.filter(z => z.id !== id))) flList(); }, "اضغط مرة أخرى للحذف");
+  $("#ffk").onsubmit = async e => { e.preventDefault(); const name = normName($("#fk_n").value); if (!name) return;
+    if (L.some(z => z.id !== x.id && flKey(z.name) === flKey(name))){ toast("هذا الصنف موجود في القائمة"); return; }
+    const ing = $("#fk_g").value, f = ing ? flQty($("#fk_f").value) : 1; if (!f){ toast("اكتب الكمية بالأرقام"); return; }
+    Object.assign(x, {name, unit:$("#fk_u").value, ing, f}); if (await flSaveList(id ? L : [...L, x])) flList(); };
+}
+
 /* ================= new-arrival sound, the red number ================= */
 let flSeen = null, flAudio = null;
 ["pointerdown", "keydown"].forEach(t => addEventListener(t, () => { try { flAudio = flAudio || new (window.AudioContext || window.webkitAudioContext)(); if (flAudio.state === "suspended") flAudio.resume(); } catch(e){} }, {passive:true, capture:true}));
@@ -128,18 +182,22 @@ function flReturn(p, to, act, msg, extra){
   $("#ffb").onsubmit = async e => { e.preventDefault(); const reason = $("#fb_r").value.trim(); if (!reason) return;
     if (await flPatch(p, {stage:to, back:flSign({from:p.stage, reason}), ...(extra || {})}, act + ": " + reason, msg)){ S.flOpen = null; closeModal(); flDraw(true); } };
 }
-/* an item that is not on the list: matched to a known ingredient by its name, otherwise kept as written */
+/* an item written by hand: the one on the list when the name is there, otherwise kept exactly as written, in any unit */
+function flByHand(name, unit, q){
+  const x = flItems().find(z => flKey(z.name) === flKey(name)); if (x) return {known:x, q};
+  const g = (S.ingredients || []).find(z => flKey(z.name) === flKey(name) && !ktIsPrep(z) && z.unit === unit);
+  return {name:normName(name), unit, ing:g ? g.id : "", f:1, q};
+}
+const flUnitOpts = sel => FL_UNITS.map(u => `<option ${u === sel ? "selected" : ""}>${u}</option>`).join("");
 function flAddItem(done){
-  const U = typeof KT_UNITS !== "undefined" ? KT_UNITS : ["كجم", "حبة", "كرتون", "كيس"];
   $("#sheet").innerHTML = `<form class="entry fl" id="ffi"><h3 style="margin:0">صنف آخر</h3>
-    <div class="f"><label for="fi_n">اسم الصنف</label><input id="fi_n" maxlength="60" required autocomplete="off"></div>
-    <div class="grid g2"><div class="f"><label for="fi_q">الكمية</label><input id="fi_q" inputmode="decimal" autocomplete="off" required></div><div class="f"><label for="fi_u">الوحدة</label><select id="fi_u">${U.map(u => `<option>${u}</option>`).join("")}</select></div></div>
+    <label>اسم الصنف<input id="fi_n" maxlength="60" required autocomplete="off" list="fi_l"></label><datalist id="fi_l">${flItems().map(x => `<option value="${esc(x.name)}">`).join("")}</datalist>
+    <div class="fl-two2"><label>الكمية<input id="fi_q" inputmode="decimal" autocomplete="off" required></label><label>الوحدة<select id="fi_u">${flUnitOpts("حبة")}</select></label></div>
     <button class="btn fl-big" type="submit">إضافة</button><button class="btn ghost fl-2" type="button" id="fi_x">إغلاق</button></form>`;
   $("#modal").classList.add("open"); $("#fi_x").onclick = closeModal; setTimeout(() => $("#fi_n") && $("#fi_n").focus(), 60);
+  $("#fi_n").onchange = () => { const x = flItems().find(z => flKey(z.name) === flKey($("#fi_n").value)); if (x){ if (!FL_UNITS.includes(x.unit)) $("#fi_u").insertAdjacentHTML("beforeend", `<option>${esc(x.unit)}</option>`); $("#fi_u").value = x.unit; } };
   $("#ffi").onsubmit = e => { e.preventDefault(); const name = normName($("#fi_n").value), q = flQty($("#fi_q").value); if (!name) return; if (!q){ toast("اكتب الكمية"); return; }
-    const g = typeof ktFind === "function" ? ktFind(name) : null, unit = $("#fi_u").value;
-    if (g && !ktIsPrep(g) && g.unit && g.unit !== unit){ toast(`«${g.name}» يُطلب بوحدة ${g.unit}. اكتب الكمية بها.`); $("#fi_u").innerHTML = `<option>${esc(g.unit)}</option>`; return; }
-    done(g && !ktIsPrep(g) ? {ing:g.id, name:g.name, unit:g.unit || unit, q} : {ing:"", name, unit, q}); closeModal(); flDraw(true); };
+    done(flByHand(name, $("#fi_u").value, q)); closeModal(); flDraw(true); };
 }
 
 /* ================= 1 · مدير الفرع: الطلب، والوصول ================= */
@@ -150,29 +208,25 @@ function flDraft(){
 }
 const flKeep = () => { try { localStorage.setItem(FL_DRAFT, JSON.stringify(S.flD)); } catch(e){} };
 const flClear = () => { S.flD = {uid:S.uid, q:{}, extra:[], note:"", edit:null}; flKeep(); };
-/* the usual items first: how many of the last 30 requests asked for each */
-function flUsual(){
-  const c = new Map(); [...flAll()].sort((a, b) => flAt(b) < flAt(a) ? -1 : 1).slice(0, 30).forEach(p => (p.lines || []).forEach(l => l.ing && c.set(l.ing, (c.get(l.ing) || 0) + 1)));
-  return (typeof ktRaws === "function" ? ktRaws() : S.ingredients || []).map(g => ({g, c:c.get(g.id) || 0})).sort((a, b) => b.c - a.c || (a.g.name < b.g.name ? -1 : 1)).map(x => x.g);
-}
-const flDraftLines = D => [...flUsual().filter(g => n(D.q[g.id]) > 0).map(g => ({id:(D.ids || {})[g.id] || flId(), ing:g.id, name:g.name, unit:g.unit || "", ask:flQty(D.q[g.id]), ok:flQty(D.q[g.id])})),
-  ...D.extra.filter(x => n(D.q[x.id]) > 0).map(x => ({id:x.id, ing:"", name:x.name, unit:x.unit, ask:flQty(D.q[x.id]), ok:flQty(D.q[x.id])}))];
+const flDraftLines = D => { const id = k => (D.ids || {})[k] || flId();
+  return [...D.extra.filter(x => n(D.q[x.id]) > 0).map(x => ({id:x.id, ing:x.ing || "", f:1, name:x.name, unit:x.unit, ask:flQty(D.q[x.id]), ok:flQty(D.q[x.id])})),
+    ...flItems().filter(x => n(D.q[x.id]) > 0).map(x => ({id:id(x.id), ...(x.hand ? {} : {cat:x.id}), ing:x.ing || "", f:x.f || 1, name:x.name, unit:x.unit, ask:flQty(D.q[x.id]), ok:flQty(D.q[x.id])}))]; };
 const flSendL = c => `إرسال للاعتماد${!c ? "" : c === 1 ? " · صنف واحد" : c === 2 ? " · صنفان" : ` · <span class="num">${c}</span> ${c > 10 ? "صنفاً" : "أصناف"}`}`;
 function flBranch(){
   const D = flDraft(), arrive = flAll().filter(p => p.stage === "acct" && !p.recv), back = flAll().filter(p => p.stage === "ask"), open = flAll().filter(p => ["review", "buy"].includes(p.stage) || (p.stage === "acct" && p.recv)).sort((a, b) => n(b.no) - n(a.no));
   if (D.edit && !back.some(p => p.id === D.edit)) D.edit = null;
-  const edit = D.edit ? back.find(p => p.id === D.edit) : null, G = flUsual(), key = s => String(s || "").replace(/[إأآ]/g, "ا").replace(/ة/g, "ه").replace(/ى/g, "ي"), f = key((S.flFind || "").trim());
-  const rows = [...D.extra.map(x => ({id:x.id, name:x.name, unit:x.unit})), ...G.map(g => ({id:g.id, name:g.name, unit:g.unit || ""}))], shown = f ? rows.filter(x => key(x.name).includes(f)) : rows, cnt = rows.filter(x => n(D.q[x.id]) > 0).length;
+  const edit = D.edit ? back.find(p => p.id === D.edit) : null, G = flItems(), key = flKey, f = key(S.flFind || ""), H = D.hand = D.hand || {n:"", q:"", u:"حبة"};
+  const rows = [...D.extra.map(x => ({id:x.id, name:x.name, unit:x.unit})), ...G], shown = f ? rows.filter(x => key(x.name).includes(f)) : rows, cnt = rows.filter(x => n(D.q[x.id]) > 0).length;
   const html = `${arrive.map(p => `<div class="card fl-c fl-hot">${flHead(p, `اشتراه ${esc((p.bought || {}).name || "")} · ${flTime((p.bought || {}).at)}`)}
       <div class="fl-t">هل وصلت البضاعة؟</div>
       ${flOkLines(p).filter(l => flBought(p, l.id)).map(l => `<div class="fl-l"><b>${esc(l.name)}</b><span><b class="num">${flQ(flBought(p, l.id))}</b> ${esc(l.unit)}</span></div>`).join("")}
       ${(p.none || []).length ? `<div class="note warn">لم يتوفر: ${(p.lines || []).filter(l => p.none.includes(l.id)).map(l => esc(l.name)).join("، ")}</div>` : ""}
       ${flRead() ? "" : `<button class="btn fl-big fl-ok" type="button" data-full="${p.id}">نعم، وصلت كاملة</button><button class="btn ghost fl-2" type="button" data-part="${p.id}">يوجد نقص، أكتب ما وصل</button>`}</div>`).join("")}
     ${back.filter(p => !edit || p.id !== edit.id).map(p => `<div class="card fl-c fl-hot">${flHead(p, flTime(flAt(p)))}${flBack(p)}<div>${flNames(p.lines || [])}</div>${flRead() ? "" : `<button class="btn fl-2" type="button" data-edit="${p.id}">تعديل وإعادة إرسال</button><button class="btn ghost fl-2" type="button" data-cancel="${p.id}">إلغاء الطلب</button>`}</div>`).join("")}
-    ${flRead() ? "" : `<div class="card fl-c"><div class="fl-h"><div><h3>${edit ? `تعديل الطلب رقم <span class="num">${esc(String(edit.no))}</span>` : "طلب جديد"}</h3><div class="small muted">حدّد الكمية لكل صنف تحتاجه</div></div></div>${edit ? flBack(edit) : ""}
+    ${flRead() ? "" : `<div class="card fl-c"><div class="fl-h"><div><h3>${edit ? `تعديل الطلب رقم <span class="num">${esc(String(edit.no))}</span>` : "طلب جديد"}</h3><div class="small muted">اكتب صنفاً، أو حدّد الكمية من القائمة</div></div>${S.canEdit ? `<button class="btn ghost sm" type="button" id="fl_list">قائمة الأصناف</button>` : ""}</div>${edit ? flBack(edit) : ""}
+      <form id="fl_hand" class="fl-hand"><input id="fh_n" maxlength="60" placeholder="اكتب اسم صنف" aria-label="اسم الصنف" autocomplete="off" value="${esc(H.n)}"><input id="fh_q" inputmode="decimal" placeholder="الكمية" aria-label="الكمية" autocomplete="off" value="${esc(H.q)}"><select id="fh_u" aria-label="الوحدة">${flUnitOpts(H.u)}</select><button class="btn" type="submit">+ إضافة</button></form>
       ${rows.length > 8 ? `<input id="fl_find" type="search" placeholder="ابحث عن صنف" aria-label="ابحث عن صنف" autocomplete="off" value="${esc(S.flFind || "")}">` : ""}
-      <div id="fl_rows">${shown.map(x => `<div class="fl-r ${n(D.q[x.id]) > 0 ? "on" : ""}"><div><b>${esc(x.name)}</b><small>${esc(x.unit)}</small></div>${flStep(x.id, n(D.q[x.id]))}</div>`).join("") || `<p class="muted">لا يوجد صنف بهذا الاسم. أضفه من «صنف آخر».</p>`}</div>
-      <button class="btn ghost fl-2" type="button" id="fl_add">+ صنف آخر</button>
+      <div id="fl_rows">${shown.map(x => `<div class="fl-r ${n(D.q[x.id]) > 0 ? "on" : ""}"><div><b>${esc(x.name)}</b><small>${esc(x.unit)}</small></div>${flStep(x.id, n(D.q[x.id]))}</div>`).join("") || `<p class="muted">لا يوجد صنف بهذا الاسم. اكتبه في الخانة أعلاه.</p>`}</div>
       <input id="fl_note" maxlength="200" placeholder="ملاحظة (اختياري)" aria-label="ملاحظة" autocomplete="off" value="${esc(D.note || "")}">
       <div class="fl-foot"><button class="btn fl-big" type="button" id="fl_send" ${cnt ? "" : "disabled"}>${flSendL(cnt)}</button>${edit ? `<button class="btn ghost fl-2" type="button" id="fl_noedit">ترك التعديل</button>` : ""}</div></div>`}
     ${open.length ? `<h3 class="fl-s">طلبات جارية</h3>${open.map(p => `<div class="card fl-c fl-m"><div class="fl-l"><b>طلب <span class="num">${esc(String(p.no))}</span></b>${flChip(p)}</div><div class="small">${flNames(p.lines || [])}</div></div>`).join("")}` : ""}`;
@@ -182,10 +236,17 @@ function flBranch(){
       const b = $("#fl_send"), c = rows.filter(x => n(D.q[x.id]) > 0).length; if (b && !flBusy){ b.disabled = !c; b.innerHTML = flSendL(c); } });
     if ($("#fl_find")) $("#fl_find").oninput = e => { S.flFind = e.target.value; const v = key(S.flFind.trim()); el.querySelectorAll("#fl_rows .fl-r").forEach(x => { x.hidden = !!v && !key(x.querySelector("b").textContent).includes(v); }); if (!v || !el.querySelector("#fl_rows .fl-r:not([hidden])")){ clearTimeout(flBranch.t); flBranch.t = setTimeout(() => { const c = $("#fl_find"); if (!c) return; const p = c.selectionStart; flDraw(true); const z = $("#fl_find"); if (z){ z.focus(); try { z.setSelectionRange(p, p); } catch(_){} } }, 200); } };
     if ($("#fl_note")) $("#fl_note").oninput = e => { D.note = e.target.value; flKeep(); };
-    if ($("#fl_add")) $("#fl_add").onclick = () => flAddItem(x => { if (x.ing){ D.q[x.ing] = x.q; } else { const id = flId(); D.extra.push({id, name:x.name, unit:x.unit}); D.q[id] = x.q; } S.flFind = ""; flKeep(); });
+    if ($("#fl_list")) $("#fl_list").onclick = flList;
+    if ($("#fl_hand")){ $("#fh_n").oninput = e => { H.n = e.target.value; flKeep(); }; $("#fh_q").oninput = e => { H.q = e.target.value; flKeep(); }; $("#fh_u").onchange = e => { H.u = e.target.value; flKeep(); };
+      $("#fl_hand").onsubmit = e => { e.preventDefault(); const name = normName(H.n), q = flQty(H.q); if (!name){ toast("اكتب اسم الصنف"); $("#fh_n").focus(); return; } if (!q){ toast("اكتب الكمية"); $("#fh_q").focus(); return; }
+        const x = flByHand(name, H.u, q), ex = D.extra.find(z => flKey(z.name) === flKey(name));
+        if (ex){ D.q[ex.id] = q; ex.unit = H.u; }
+        else if (x.known){ D.q[x.known.id] = q; if (x.known.unit !== H.u) toast(`«${x.known.name}» في القائمة بوحدة ${x.known.unit}. راجع الكمية.`); }
+        else { const id = flId(); D.extra.unshift({id, name:x.name, unit:x.unit, ing:x.ing}); D.q[id] = q; }
+        D.hand = {n:"", q:"", u:H.u}; S.flFind = ""; flKeep(); flDraw(true); const z = $("#fh_n"); if (z) z.focus(); }; }
     if ($("#fl_noedit")) $("#fl_noedit").onclick = () => { flClear(); flDraw(true); };
     el.querySelectorAll("[data-edit]").forEach(b => b.onclick = () => { const p = flAll().find(x => x.id === b.dataset.edit); if (!p) return; const q = {}, ids = {}, extra = [];
-      (p.lines || []).forEach(l => { const known = l.ing && G.some(g => g.id === l.ing), k = known ? l.ing : l.id; q[k] = n(l.ask); if (known) ids[l.ing] = l.id; else extra.push({id:l.id, name:l.name, unit:l.unit}); });
+      (p.lines || []).forEach(l => { const g = G.find(z => l.cat ? z.id === l.cat : z.hand && flKey(z.name) === flKey(l.name) && z.unit === l.unit), k = g ? g.id : l.id; q[k] = n(l.ask); if (g) ids[g.id] = l.id; else extra.push({id:l.id, name:l.name, unit:l.unit, ing:l.ing || ""}); });
       S.flD = {uid:S.uid, q, ids, extra, note:p.note || "", edit:p.id}; flKeep(); flDraw(true); });
     el.querySelectorAll("[data-cancel]").forEach(b => armDelete(b, async () => { const p = flAll().find(x => x.id === b.dataset.cancel); if (p && await flPatch(p, {stage:"cancelled"}, "ألغى الطلب", "أُلغي الطلب")) flDraw(true); }, "اضغط مرة أخرى لتأكيد الإلغاء"));
     el.querySelectorAll("[data-full]").forEach(b => b.onclick = async () => { const p = flAll().find(x => x.id === b.dataset.full); if (!p) return; b.disabled = true;
@@ -223,7 +284,7 @@ function flApprover(){
   return [html, el => {
     flBindSteps(el, k => { const [a, b] = k.split(":"); return E[a].q[b]; }, (k, v) => { const [a, b] = k.split(":"); E[a].q[b] = v; });
     const get = id => flAll().find(x => x.id === id);
-    el.querySelectorAll("[data-more]").forEach(b => b.onclick = () => flAddItem(x => { const e = E[b.dataset.more], p = get(b.dataset.more); if (!e || !p) return; const ex = x.ing && [...p.lines, ...e.extra].find(l => l.ing === x.ing); if (ex){ e.q[ex.id] = x.q; return; } const id = flId(); e.extra.push({id, ing:x.ing, name:x.name, unit:x.unit, ask:0}); e.q[id] = x.q; }));
+    el.querySelectorAll("[data-more]").forEach(b => b.onclick = () => flAddItem(x => { const e = E[b.dataset.more], p = get(b.dataset.more); if (!e || !p) return; const z = x.known || x, ex = [...p.lines, ...e.extra].find(l => flKey(l.name) === flKey(z.name)); if (ex){ e.q[ex.id] = x.q; return; } const id = flId(); e.extra.push({id, ...(x.known && !z.hand ? {cat:z.id} : {}), ing:z.ing || "", f:z.f || 1, name:z.name, unit:z.unit, ask:0}); e.q[id] = x.q; }));
     el.querySelectorAll("[data-ret]").forEach(b => b.onclick = () => { const p = get(b.dataset.ret); if (p) flReturn(p, "ask", "أرجع الطلب لمدير الفرع", "أُرجع الطلب"); });
     el.querySelectorAll("[data-okd]").forEach(b => b.onclick = async () => { const p = get(b.dataset.okd), e = E[b.dataset.okd]; if (!p || !e) return;
       const lines = [...p.lines, ...e.extra].map(l => ({...l, ok:flQty(e.q[l.id])})); if (!lines.some(l => l.ok > 0)){ toast("كل الكميات صفر. استخدم «إرجاع» بدلاً من الاعتماد."); return; }
@@ -362,7 +423,7 @@ async function flPost(p, btn){
       const prod = (S.settings.productionCategories || []).includes(x.cat), k = pgOfCat(x.cat), tot = flBillSum(x.b);
       const L = x.b.lines.map(l => ({...(p.lines.find(z => z.id === l.l) || {}), q:n(l.q), a:r2(n(l.a))}));
       const data = {date:x.date, no:x.no, supplier:x.b.supplier, category:x.cat, beforeTax:tot, vat:null, pay:"من العهدة", status:"مدفوعة", production:prod, pgroup:prod ? k : null, buyer:emp, cashDate:null, qty:null, unit:null, po:null, pays:null, split:null, flow:p.id,
-        items:(it => it.length ? it : null)(L.filter(l => l.ing).map(l => ({ing:l.ing, q:l.q, a:l.a}))),
+        items:(it => it.length ? it : null)(L.filter(l => l.ing).map(l => ({ing:l.ing, q:Math.round(l.q * (n(l.f) || 1) * 1000) / 1000, a:l.a}))),
         lines:prod ? L.map(l => ({d:l.name, q:l.q, u:l.unit || "وحدة", k, a:l.a, ...(l.ing ? {ing:l.ing} : {})})) : null,
         notes:`طلب شراء رقم ${p.no}${prod ? "" : " · " + L.map(l => `${l.name} ${flQ(l.q)} ${l.unit || ""}`.trim()).join("، ")}`, att:n(x.b.att)};
       if (!(ok = await recWrite("invoices", x.iid, data, null, ""))) break;
