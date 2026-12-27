@@ -406,6 +406,7 @@
 .fl .btn.sm{min-height:40px}
 .fl .fl-two{display:grid;grid-template-columns:2fr 1fr;gap:10px}.fl .fl-two2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .fl .fl-n1,.fl .fl-foot{display:grid;gap:10px}
+.fl input.fl-bad{border:2px solid #B71C1C!important}[data-pro="1"] .fl .btn.ghost.fl-bad{border:2px solid #8A4B00!important;color:#8A4B00!important;background:#FFF1DC!important}
 .fl .fl-it{display:grid;gap:8px;border-top:1px solid var(--line);padding-top:10px}.fl .fl-it b{font-size:17px}.fl .fl-it small{color:var(--muted);font-weight:500}
 .fl .fl-b{background:#E7F4EC;color:#1A1A1A;border-radius:12px;padding:12px;display:grid;gap:4px}
 .fl .fl-no{background:#FFF1DC;color:#8A4B00;border-radius:12px;padding:8px 12px}

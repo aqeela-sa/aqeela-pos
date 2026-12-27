@@ -265,7 +265,11 @@ function flBuyer(){
     const tot = id => { const p = get(id), t = el.querySelector(`[data-tot="${id}"]`); if (p && t) t.textContent = fmt(r2(flSum(p) + sumBy(flLeft(p), l => flNum(B[id].a[l.id])))); };
     el.querySelectorAll("[data-sup]").forEach(i => i.oninput = () => { B[i.dataset.sup].sup = i.value; flBuyKeep(); });
     el.querySelectorAll("[data-bq]").forEach(i => { i.onfocus = () => i.select(); i.oninput = () => { const [a, b] = two(i.dataset.bq); B[a].q[b] = i.value; flBuyKeep(); }; });
-    el.querySelectorAll("[data-ba]").forEach(i => { i.onfocus = () => i.select(); i.oninput = () => { const [a, b] = two(i.dataset.ba); B[a].a[b] = i.value; tot(a); flBuyKeep(); }; });
+    el.querySelectorAll("[data-ba]").forEach(i => { i.onfocus = () => i.select(); i.oninput = () => { const [a, b] = two(i.dataset.ba); B[a].a[b] = i.value; i.classList.remove("fl-bad"); tot(a); flBuyKeep(); };
+      i.onchange = async () => { const [a, l] = two(i.dataset.ba), v = i.value.trim(), p = get(a); if (!v || !p || flNum(v)) return;
+        B[a].a[l] = ""; i.value = ""; flBuyKeep(); tot(a);
+        if (/توفر|متوفر|يوجد|موجود/.test(v)){ if (await flPatch(p, {none:[...(p.none || []), l]}, "لم يتوفر: " + ((p.lines.find(x => x.id === l) || {}).name || ""), "سُجّل أن الصنف لم يتوفر")) flDraw(true); }
+        else toast("اكتب المبلغ بالأرقام"); }; });
     el.querySelectorAll("[data-ph]").forEach(i => i.onchange = () => { B[i.dataset.ph].arm = ""; for (const f of i.files) B[i.dataset.ph].files.push({f, url:URL.createObjectURL(f)}); i.value = ""; flDraw(true); });
     el.querySelectorAll("[data-phx]").forEach(b => b.onclick = () => { const [a, i] = two(b.dataset.phx), x = B[a].files.splice(+i, 1)[0]; if (x) URL.revokeObjectURL(x.url); flDraw(true); });
     el.querySelectorAll("[data-none]").forEach(b => b.onclick = async () => { const [a, l] = two(b.dataset.none), p = get(a); if (p && await flPatch(p, {none:[...(p.none || []), l]}, "لم يتوفر: " + ((p.lines.find(x => x.id === l) || {}).name || ""))) flDraw(true); });
@@ -274,7 +278,8 @@ function flBuyer(){
       if (await flPatch(p, {bills:p.bills.filter(z => z.id !== bid)}, "حذف فاتورة " + x.supplier + " لإعادة إدخالها")){ B[a].sup = x.supplier; x.lines.forEach(l => { B[a].q[l.l] = flQ(l.q); B[a].a[l.l] = String(l.a); }); flBuyKeep(); flDraw(true); } }, "اضغط مرة أخرى للحذف"));
     /* the open boxes as one bill: the items with an amount */
     const take = (p, whole) => { const d = B[p.id], L = flLeft(p), filled = L.filter(l => flNum(d.a[l.id]) > 0), miss = L.filter(l => !(flNum(d.a[l.id]) > 0));
-      if (whole && miss.length){ toast(`اكتب مبلغ «${miss[0].name}»، أو اضغط «لم يتوفر»`); return null; }
+      if (whole && miss.length){ toast(`اكتب مبلغ «${miss[0].name}»، أو اضغط زر «لم يتوفر» بجانب اسمه`); miss.forEach(l => { const x = el.querySelector(`[data-ba="${p.id}:${l.id}"]`), y = el.querySelector(`[data-none="${p.id}:${l.id}"]`); if (x) x.classList.add("fl-bad"); if (y) y.classList.add("fl-bad"); });
+        const x = el.querySelector(`[data-ba="${p.id}:${miss[0].id}"]`); if (x) x.scrollIntoView({behavior:"smooth", block:"center"}); return null; }
       if (!filled.length){ toast("اكتب مبلغ صنف واحد على الأقل"); return null; }
       const zero = filled.find(l => !flQty(d.q[l.id] != null ? d.q[l.id] : l.ok)); if (zero){ toast(`اكتب الكمية المشتراة من «${zero.name}»`); return null; }
       if (!normName(d.sup)){ toast("اكتب اسم المحل أو المورد"); const s = el.querySelector(`[data-sup="${p.id}"]`); if (s) s.focus(); return null; }
