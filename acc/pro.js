@@ -198,7 +198,7 @@
     if (!navigator.onLine) return "offline";
     const r = await fetch(location.pathname + "?chk=" + Date.now(), { cache: "no-store" }); if (!r.ok) return "unknown";
     const h = await r.text();
-    const want = [...h.matchAll(/<(?:script|link)\b[^>]*?(?:src|href)="([^"]+\?v=[^"]+)"/g)].map(m => m[1]);
+    const want = [...h.matchAll(/<(?:script|link)\b[^>]*?(?:src|href)="([^"]+\.(?:js|css)\?v=[^"]+)"/g)].map(m => m[1]);   /* program files only: the tab icon is changed by the page itself and always looked «missing» */
     const have = new Set([...document.querySelectorAll("script[src],link[href]")].map(e => e.getAttribute("src") || e.getAttribute("href")));
     if (want.some(u => !have.has(u))) return "new";
     const pub = Date.parse(r.headers.get("last-modified") || ""), mine = Date.parse(document.lastModified);
@@ -221,7 +221,7 @@
   ["input", "change"].forEach(t => addEventListener(t, e => { const x = e.target;
     if (e.isTrusted && x && /^(INPUT|TEXTAREA|SELECT)$/.test(x.tagName) && x.type !== "search" && x.closest("form")) edited.add(x); }, true));
   const dirty = () => [...edited].some(e => e.isConnected && e.offsetParent && !e.disabled);
-  const canApply = idle => !busy() && !dirty() && !document.querySelector("#acc_ptr.go") && (idle || Date.now() - lastAct > 45e3);
+  const canApply = idle => !busy() && !dirty() && !(typeof flDirty === "function" && flDirty()) && !document.querySelector("#acc_ptr.go") && (idle || Date.now() - lastAct > 45e3);
   let autoT = null;
   function auto(fromShow){
     clearTimeout(autoT);
