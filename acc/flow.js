@@ -1,0 +1,389 @@
+/* ---------- دورة المشتريات: طلب ← اعتماد ← شراء ← وصول ← تسجيل ----------
+   acc_buyFlow/{id} is one request, passed from screen to screen:
+     stage «review»  the branch manager sent it, the operations officer reviews it
+           «ask»     returned to the branch manager with a reason
+           «buy»     approved: with the purchasing officer (also when the accountant returned it, with a reason)
+           «acct»    bought: the branch manager confirms the arrival (recv), then the accountant posts it
+           «done»    posted (or nothing was available)   ·   «cancelled»
+     lines:[{id, ing, name, unit, ask, ok}]                 ask = asked, ok = approved (0 = removed by the reviewer)
+     bills:[{id, supplier, att, lines:[{l, q, a}], no, category, invId}]     none:[line ids not found on the market]
+     asked / okd / bought / recv / posted = {by, name, at, …}   ·   back = {from, name, at, reason}   ·   log = what happened, by whom
+   Nothing touches the accounts before the accountant's approval; then each bill becomes one invoice paid from the buyer's
+   custody. Its id comes from the request and the bill, so pressing twice (or a cut connection) never posts it twice.
+   The same stages and the same roles are enforced by the database rules (acc_buyFlow in firestore.rules). */
+
+const FL_ROLE = {branch:"branch", approver:"approver", buyer:"buyer", accountant:"accountant"};
+const FL_WHERE = {ask:"عند مدير الفرع للتعديل", review:"عند مسؤول التشغيل للاعتماد", buy:"عند مسؤول المشتريات للشراء", acct:"عند المحاسب للمراجعة", done:"سُجّل في الحسابات", cancelled:"ملغي"};
+const flQ = v => (Math.round(n(v) * 1000) / 1000).toLocaleString("en-US", {maximumFractionDigits:3, useGrouping:false});
+const flNum = v => { const s = String(v == null ? "" : v).replace(/[٠-٩]/g, d => "٠١٢٣٤٥٦٧٨٩".indexOf(d)).replace(/٫/g, ".").replace(/[,٬\s]/g, ""); const x = parseFloat(s); return Number.isFinite(x) && x > 0 ? x : 0; };
+const flQty = v => Math.round(flNum(v) * 1000) / 1000;
+const flId = () => Math.random().toString(36).slice(2, 8);
+const flAll = () => S.buyFlow || [];
+const flAt = p => (p.asked && p.asked.at) || "";
+const flTime = at => { if (!at) return ""; const d = new Date(at), h = d.getHours(), t = `<span class="num">${h % 12 || 12}:${String(d.getMinutes()).padStart(2, "0")}</span> ${h < 12 ? "ص" : "م"}`, day = iso(d);
+  return `${day === today() ? "اليوم" : day === addDays(today(), -1) ? "أمس" : `<span class="num">${dmy(day)}</span>`} ${t}`; };
+const flBillSum = b => r2(sumBy(b.lines || [], l => n(l.a)));
+const flSum = p => r2(sumBy(p.bills || [], flBillSum));
+const flBought = (p, lid) => sumBy(p.bills || [], b => sumBy((b.lines || []).filter(l => l.l === lid), l => n(l.q)));
+const flOkLines = p => (p.lines || []).filter(l => n(l.ok) > 0);
+const flLeft = p => flOkLines(p).filter(l => !flBought(p, l.id) && !(p.none || []).includes(l.id));
+const flShort = p => p.recv ? flOkLines(p).filter(l => flBought(p, l.id) - n((p.recv.q || {})[l.id]) > 1e-6) : [];
+/* which part of the work this account does: the owner may stand in for anyone */
+function flRole(){
+  if (S.canEdit) return "owner";
+  const m = typeof teamMe === "function" ? teamMe() : null;
+  if (m) return m.role === "partner" ? "watch" : FL_ROLE[m.role] || "watch";
+  return S.legacy ? "accountant" : "watch";
+}
+const flTodo = r => flAll().filter(p => r === "branch" ? p.stage === "ask" || (p.stage === "acct" && !p.recv) : r === "approver" ? p.stage === "review" : r === "buyer" ? p.stage === "buy" : r === "accountant" ? p.stage === "acct" && !!p.recv : false);
+/* accounts that have nothing but this page load only what it needs: faster on a phone, and no sales or balances on the device */
+const flowOnly = () => { if (!isStaff() || typeof teamMe !== "function") return false; const m = teamMe(); if (!m || m.role === "partner") return false; const v = memberViews(m); return v.length === 1 && v[0] === "flow"; };
+const FLOW_COLLS = ["ingredients", "buyFlow", "suppliers"];
+
+const flMe = () => (typeof accMyName === "function" ? accMyName() : "") || teamName() || (S.canEdit ? "المالك" : "المحاسب");
+const flSign = x => ({by:S.uid || "", name:flMe(), at:new Date().toISOString(), ...x});
+const flLog = (p, act) => [...((p && p.log) || []), {...flSign(), act}].slice(-40);
+let flBusy = false;
+async function flPatch(p, patch, act, msg){
+  if (flBusy) return false;
+  const cur = flAll().find(x => x.id === p.id);
+  if (!cur || cur.stage !== p.stage || cur.updatedAt !== p.updatedAt){ toast("تغيّر هذا الطلب للتو. راجعه ثم أعد المحاولة."); flDraw(true); return false; }
+  flBusy = true;
+  try {
+    let denied = false;
+    const ok = await write(async () => { try { await S.db.doc("buyFlow/" + p.id).update({...patch, log:flLog(cur, act), ...stamp()}); } catch(e){ if (e && e.code === "permission-denied") denied = true; else throw e; } }, "");
+    if (denied){ toast("لم يُقبل الحفظ: انتقل الطلب إلى خطوة أخرى، أو لا يملك حسابك هذه الخطوة."); return false; }
+    if (ok && msg) toast(msg);
+    return ok;
+  } finally { flBusy = false; }
+}
+
+/* ================= new-arrival sound, the red number ================= */
+let flSeen = null, flAudio = null;
+["pointerdown", "keydown"].forEach(t => addEventListener(t, () => { try { flAudio = flAudio || new (window.AudioContext || window.webkitAudioContext)(); if (flAudio.state === "suspended") flAudio.resume(); } catch(e){} }, {passive:true, capture:true}));
+function flBeep(){
+  try { if (!flAudio || flAudio.state !== "running") return;
+    [[880, 0], [1175, .16]].forEach(([f, t]) => { const o = flAudio.createOscillator(), g = flAudio.createGain(), t0 = flAudio.currentTime + t; o.frequency.value = f; o.connect(g); g.connect(flAudio.destination);
+      g.gain.setValueAtTime(.0001, t0); g.gain.exponentialRampToValueAtTime(.35, t0 + .02); g.gain.exponentialRampToValueAtTime(.0001, t0 + .3); o.start(t0); o.stop(t0 + .32); }); } catch(e){}
+}
+function flBadge(){
+  const r = flRole(), T = flTodo(r), c = T.length, key = p => p.id + "|" + p.stage + "|" + (p.recv ? 1 : 0);
+  document.querySelectorAll('[data-pv="flow"], #pxbot a[href="#flow"], #tabs a[data-v="flow"]').forEach(a => { let b = a.querySelector(".fl-dot"); if (!c){ if (b) b.remove(); return; } if (!b){ b = document.createElement("b"); b.className = "fl-dot num"; a.appendChild(b); } if (b.textContent !== String(c)) b.textContent = c; });
+  try { if (r !== "owner" && r !== "watch" && navigator.setAppBadge) (c ? navigator.setAppBadge(c) : navigator.clearAppBadge()).catch(() => {}); } catch(e){}
+  if (!S.buyFlowReady) return;
+  const now = new Set(T.map(key)), fresh = flSeen ? [...now].filter(k => !flSeen.has(k)) : [];
+  flSeen = now;
+  if (fresh.length){ flBeep(); try { navigator.vibrate && navigator.vibrate(200); } catch(e){} toast(r === "branch" ? "وصلك تحديث على طلباتك" : "وصلك طلب جديد"); }
+}
+
+/* ================= the page ================= */
+function viewFlow(){
+  const r = flRole();
+  document.documentElement.dataset.flow = flowOnly() ? "only" : "";
+  const who = r === "owner" ? `<div class="seg" role="tablist" aria-label="الشاشة">${[["watch","المتابعة"],["branch","الطلب والوصول"],["approver","الاعتماد"],["buyer","الشراء"],["accountant","التسجيل"]].map(([k, l]) => `<button type="button" data-fltab="${k}" class="${(S.flTab || "watch") === k ? "on" : ""}">${l}${flTodo(k).length ? ` <b class="fl-dot num">${flTodo(k).length}</b>` : ""}</button>`).join("")}</div>` : "";
+  const watch = r === "watch" || (r === "owner" && (S.flTab || "watch") === "watch");
+  return `<div class="bar"><h2>المشتريات</h2><div class="actions" style="margin:0">${watch ? rgPicker() : ""}${isStaff() ? `<span class="small muted">${esc(flMe())}</span><a class="btn ghost sm" href="#account">حسابي</a><button class="btn ghost sm" type="button" id="ws_out">خروج</button>` : ""}</div></div>${readonlyNote()}${who}<div id="list" class="fl"></div>`;
+}
+function bindFlow(){
+  if ($("#ws_out")) $("#ws_out").onclick = () => window.__accFb && window.__accFb.user.signOut();
+  document.querySelectorAll("[data-fltab]").forEach(b => b.onclick = () => { S.flTab = b.dataset.fltab; S.flOpen = null; render(); });
+  flLast = "";
+}
+let flLast = "", flLate = false;
+/* the screen is redrawn only when what it shows changed, and never under a finger typing in one of its boxes */
+function flDraw(force){
+  const el = $("#list"); if (!el || S.view !== "flow") return;
+  if (!force && el.contains(document.activeElement) && /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement.tagName)){ flLate = true; return; }
+  flLate = false;
+  if (!S.buyFlowReady && !flAll().length){ el.innerHTML = S.failed && S.failed.buyFlow ? `<div class="empty card">لم تُفتح بيانات المشتريات لهذا الحساب بعد. أبلغ المالك.</div>` : `<div class="empty card">جارٍ التحميل…</div>`; flLast = ""; return; }
+  const r0 = flRole(), r = r0 === "owner" ? S.flTab || "watch" : r0;
+  const [html, bind] = ({branch:flBranch, approver:flApprover, buyer:flBuyer, accountant:flAcct}[r] || flWatch)();
+  if (!force && html === flLast) return;
+  flLast = html; el.innerHTML = html; bind(el);
+}
+document.addEventListener("focusout", () => { if (flLate) setTimeout(() => { if (flLate) flDraw(); }, 250); });
+const renderFlow = () => flDraw();
+const flRead = () => !S.canWrite;
+
+const flChip = p => `<span class="pill ${p.stage === "done" ? "ok" : p.stage === "cancelled" || p.stage === "ask" ? "bad" : "info"}">${p.stage === "acct" && !p.recv ? "بانتظار تأكيد الوصول" : p.stage === "done" && !(p.bills || []).length ? "لم يتوفر شيء" : FL_WHERE[p.stage] || ""}</span>`;
+const flBack = p => p.back && p.back.reason ? `<div class="note warn"><b>أرجعه ${esc(p.back.name || "")}:</b> ${esc(p.back.reason)}</div>` : "";
+const flNames = L => L.map(l => `${esc(l.name)} <span class="num">${flQ(l.ok || l.ask)}</span>`).join(" · ");
+const flHead = (p, sub) => `<div class="fl-h"><div><h3>طلب رقم <span class="num">${esc(String(p.no))}</span></h3><div class="small muted">${sub}</div></div></div>`;
+const flStep = (id, q, off) => `<div class="fl-st"><button type="button" data-up="${id}" aria-label="زيادة" ${off ? "disabled" : ""}>+</button><input data-q="${id}" inputmode="decimal" autocomplete="off" aria-label="الكمية" value="${q ? flQ(q) : ""}" placeholder="0"><button type="button" data-dn="${id}" aria-label="إنقاص" ${off || !q ? "disabled" : ""}>−</button></div>`;
+/* the + and − buttons and the number between them, for any map of quantities */
+function flBindSteps(el, get, set){
+  el.querySelectorAll("[data-up]").forEach(b => b.onclick = () => { set(b.dataset.up, flQty(n(get(b.dataset.up)) + 1)); flDraw(true); });
+  el.querySelectorAll("[data-dn]").forEach(b => b.onclick = () => { set(b.dataset.dn, Math.max(0, flQty(n(get(b.dataset.dn)) - 1))); flDraw(true); });
+  el.querySelectorAll("[data-q]").forEach(i => { i.onfocus = () => i.select(); i.oninput = () => set(i.dataset.q, flQty(i.value)); i.onchange = () => { set(i.dataset.q, flQty(i.value)); setTimeout(() => flDraw(), 30); }; });
+}
+/* return with a reason */
+function flReturn(p, to, act, msg, extra){
+  $("#sheet").innerHTML = `<form class="entry fl" id="ffb"><h3 style="margin:0">إرجاع الطلب رقم <span class="num">${esc(String(p.no))}</span></h3>
+    <div class="f"><label for="fb_r">ما المطلوب تعديله؟</label><textarea id="fb_r" rows="3" maxlength="300" required></textarea></div>
+    <button class="btn fl-big" type="submit">إرجاع</button><button class="btn ghost fl-2" type="button" id="fb_x">إغلاق</button></form>`;
+  $("#modal").classList.add("open"); $("#fb_x").onclick = closeModal; setTimeout(() => $("#fb_r") && $("#fb_r").focus(), 60);
+  $("#ffb").onsubmit = async e => { e.preventDefault(); const reason = $("#fb_r").value.trim(); if (!reason) return;
+    if (await flPatch(p, {stage:to, back:flSign({from:p.stage, reason}), ...(extra || {})}, act + ": " + reason, msg)){ S.flOpen = null; closeModal(); flDraw(true); } };
+}
+/* an item that is not on the list: matched to a known ingredient by its name, otherwise kept as written */
+function flAddItem(done){
+  const U = typeof KT_UNITS !== "undefined" ? KT_UNITS : ["كجم", "حبة", "كرتون", "كيس"];
+  $("#sheet").innerHTML = `<form class="entry fl" id="ffi"><h3 style="margin:0">صنف آخر</h3>
+    <div class="f"><label for="fi_n">اسم الصنف</label><input id="fi_n" maxlength="60" required autocomplete="off"></div>
+    <div class="grid g2"><div class="f"><label for="fi_q">الكمية</label><input id="fi_q" inputmode="decimal" autocomplete="off" required></div><div class="f"><label for="fi_u">الوحدة</label><select id="fi_u">${U.map(u => `<option>${u}</option>`).join("")}</select></div></div>
+    <button class="btn fl-big" type="submit">إضافة</button><button class="btn ghost fl-2" type="button" id="fi_x">إغلاق</button></form>`;
+  $("#modal").classList.add("open"); $("#fi_x").onclick = closeModal; setTimeout(() => $("#fi_n") && $("#fi_n").focus(), 60);
+  $("#ffi").onsubmit = e => { e.preventDefault(); const name = normName($("#fi_n").value), q = flQty($("#fi_q").value); if (!name) return; if (!q){ toast("اكتب الكمية"); return; }
+    const g = typeof ktFind === "function" ? ktFind(name) : null, unit = $("#fi_u").value;
+    if (g && !ktIsPrep(g) && g.unit && g.unit !== unit){ toast(`«${g.name}» يُطلب بوحدة ${g.unit}. اكتب الكمية بها.`); $("#fi_u").innerHTML = `<option>${esc(g.unit)}</option>`; return; }
+    done(g && !ktIsPrep(g) ? {ing:g.id, name:g.name, unit:g.unit || unit, q} : {ing:"", name, unit, q}); closeModal(); flDraw(true); };
+}
+
+/* ================= 1 · مدير الفرع: الطلب، والوصول ================= */
+const FL_DRAFT = "acc-flow-draft";
+function flDraft(){
+  if (!S.flD){ let d = null; try { d = JSON.parse(localStorage.getItem(FL_DRAFT) || "null"); } catch(e){} S.flD = d && d.uid === S.uid && d.q ? d : {uid:S.uid, q:{}, extra:[], note:""}; }
+  return S.flD;
+}
+const flKeep = () => { try { localStorage.setItem(FL_DRAFT, JSON.stringify(S.flD)); } catch(e){} };
+const flClear = () => { S.flD = {uid:S.uid, q:{}, extra:[], note:"", edit:null}; flKeep(); };
+/* the usual items first: how many of the last 30 requests asked for each */
+function flUsual(){
+  const c = new Map(); [...flAll()].sort((a, b) => flAt(b) < flAt(a) ? -1 : 1).slice(0, 30).forEach(p => (p.lines || []).forEach(l => l.ing && c.set(l.ing, (c.get(l.ing) || 0) + 1)));
+  return (typeof ktRaws === "function" ? ktRaws() : S.ingredients || []).map(g => ({g, c:c.get(g.id) || 0})).sort((a, b) => b.c - a.c || (a.g.name < b.g.name ? -1 : 1)).map(x => x.g);
+}
+const flDraftLines = D => [...flUsual().filter(g => n(D.q[g.id]) > 0).map(g => ({id:(D.ids || {})[g.id] || flId(), ing:g.id, name:g.name, unit:g.unit || "", ask:flQty(D.q[g.id]), ok:flQty(D.q[g.id])})),
+  ...D.extra.filter(x => n(D.q[x.id]) > 0).map(x => ({id:x.id, ing:"", name:x.name, unit:x.unit, ask:flQty(D.q[x.id]), ok:flQty(D.q[x.id])}))];
+const flSendL = c => `إرسال للاعتماد${!c ? "" : c === 1 ? " · صنف واحد" : c === 2 ? " · صنفان" : ` · <span class="num">${c}</span> ${c > 10 ? "صنفاً" : "أصناف"}`}`;
+function flBranch(){
+  const D = flDraft(), arrive = flAll().filter(p => p.stage === "acct" && !p.recv), back = flAll().filter(p => p.stage === "ask"), open = flAll().filter(p => ["review", "buy"].includes(p.stage) || (p.stage === "acct" && p.recv)).sort((a, b) => n(b.no) - n(a.no));
+  if (D.edit && !back.some(p => p.id === D.edit)) D.edit = null;
+  const edit = D.edit ? back.find(p => p.id === D.edit) : null, G = flUsual(), key = s => String(s || "").replace(/[إأآ]/g, "ا").replace(/ة/g, "ه").replace(/ى/g, "ي"), f = key((S.flFind || "").trim());
+  const rows = [...D.extra.map(x => ({id:x.id, name:x.name, unit:x.unit})), ...G.map(g => ({id:g.id, name:g.name, unit:g.unit || ""}))], shown = f ? rows.filter(x => key(x.name).includes(f)) : rows, cnt = rows.filter(x => n(D.q[x.id]) > 0).length;
+  const html = `${arrive.map(p => `<div class="card fl-c fl-hot">${flHead(p, `اشتراه ${esc((p.bought || {}).name || "")} · ${flTime((p.bought || {}).at)}`)}
+      <div class="fl-t">هل وصلت البضاعة؟</div>
+      ${flOkLines(p).filter(l => flBought(p, l.id)).map(l => `<div class="fl-l"><b>${esc(l.name)}</b><span><b class="num">${flQ(flBought(p, l.id))}</b> ${esc(l.unit)}</span></div>`).join("")}
+      ${(p.none || []).length ? `<div class="note warn">لم يتوفر: ${(p.lines || []).filter(l => p.none.includes(l.id)).map(l => esc(l.name)).join("، ")}</div>` : ""}
+      ${flRead() ? "" : `<button class="btn fl-big fl-ok" type="button" data-full="${p.id}">نعم، وصلت كاملة</button><button class="btn ghost fl-2" type="button" data-part="${p.id}">يوجد نقص، أكتب ما وصل</button>`}</div>`).join("")}
+    ${back.filter(p => !edit || p.id !== edit.id).map(p => `<div class="card fl-c fl-hot">${flHead(p, flTime(flAt(p)))}${flBack(p)}<div>${flNames(p.lines || [])}</div>${flRead() ? "" : `<button class="btn fl-2" type="button" data-edit="${p.id}">تعديل وإعادة إرسال</button><button class="btn ghost fl-2" type="button" data-cancel="${p.id}">إلغاء الطلب</button>`}</div>`).join("")}
+    ${flRead() ? "" : `<div class="card fl-c"><div class="fl-h"><div><h3>${edit ? `تعديل الطلب رقم <span class="num">${esc(String(edit.no))}</span>` : "طلب جديد"}</h3><div class="small muted">حدّد الكمية لكل صنف تحتاجه</div></div></div>${edit ? flBack(edit) : ""}
+      ${rows.length > 8 ? `<input id="fl_find" type="search" placeholder="ابحث عن صنف" aria-label="ابحث عن صنف" autocomplete="off" value="${esc(S.flFind || "")}">` : ""}
+      <div id="fl_rows">${shown.map(x => `<div class="fl-r ${n(D.q[x.id]) > 0 ? "on" : ""}"><div><b>${esc(x.name)}</b><small>${esc(x.unit)}</small></div>${flStep(x.id, n(D.q[x.id]))}</div>`).join("") || `<p class="muted">لا يوجد صنف بهذا الاسم. أضفه من «صنف آخر».</p>`}</div>
+      <button class="btn ghost fl-2" type="button" id="fl_add">+ صنف آخر</button>
+      <input id="fl_note" maxlength="200" placeholder="ملاحظة (اختياري)" aria-label="ملاحظة" autocomplete="off" value="${esc(D.note || "")}">
+      <div class="fl-foot"><button class="btn fl-big" type="button" id="fl_send" ${cnt ? "" : "disabled"}>${flSendL(cnt)}</button>${edit ? `<button class="btn ghost fl-2" type="button" id="fl_noedit">ترك التعديل</button>` : ""}</div></div>`}
+    ${open.length ? `<h3 class="fl-s">طلبات جارية</h3>${open.map(p => `<div class="card fl-c fl-m"><div class="fl-l"><b>طلب <span class="num">${esc(String(p.no))}</span></b>${flChip(p)}</div><div class="small">${flNames(p.lines || [])}</div></div>`).join("")}` : ""}`;
+  return [html, el => {
+    flBindSteps(el, k => D.q[k], (k, v) => { D.q[k] = v; flKeep();
+      /* a quantity being typed opens the send button at once, not only after leaving the box */
+      const b = $("#fl_send"), c = rows.filter(x => n(D.q[x.id]) > 0).length; if (b && !flBusy){ b.disabled = !c; b.innerHTML = flSendL(c); } });
+    if ($("#fl_find")) $("#fl_find").oninput = e => { S.flFind = e.target.value; const v = key(S.flFind.trim()); el.querySelectorAll("#fl_rows .fl-r").forEach(x => { x.hidden = !!v && !key(x.querySelector("b").textContent).includes(v); }); if (!v || !el.querySelector("#fl_rows .fl-r:not([hidden])")){ clearTimeout(flBranch.t); flBranch.t = setTimeout(() => { const c = $("#fl_find"); if (!c) return; const p = c.selectionStart; flDraw(true); const z = $("#fl_find"); if (z){ z.focus(); try { z.setSelectionRange(p, p); } catch(_){} } }, 200); } };
+    if ($("#fl_note")) $("#fl_note").oninput = e => { D.note = e.target.value; flKeep(); };
+    if ($("#fl_add")) $("#fl_add").onclick = () => flAddItem(x => { if (x.ing){ D.q[x.ing] = x.q; } else { const id = flId(); D.extra.push({id, name:x.name, unit:x.unit}); D.q[id] = x.q; } S.flFind = ""; flKeep(); });
+    if ($("#fl_noedit")) $("#fl_noedit").onclick = () => { flClear(); flDraw(true); };
+    el.querySelectorAll("[data-edit]").forEach(b => b.onclick = () => { const p = flAll().find(x => x.id === b.dataset.edit); if (!p) return; const q = {}, ids = {}, extra = [];
+      (p.lines || []).forEach(l => { const known = l.ing && G.some(g => g.id === l.ing), k = known ? l.ing : l.id; q[k] = n(l.ask); if (known) ids[l.ing] = l.id; else extra.push({id:l.id, name:l.name, unit:l.unit}); });
+      S.flD = {uid:S.uid, q, ids, extra, note:p.note || "", edit:p.id}; flKeep(); flDraw(true); });
+    el.querySelectorAll("[data-cancel]").forEach(b => armDelete(b, async () => { const p = flAll().find(x => x.id === b.dataset.cancel); if (p && await flPatch(p, {stage:"cancelled"}, "ألغى الطلب", "أُلغي الطلب")) flDraw(true); }, "اضغط مرة أخرى لتأكيد الإلغاء"));
+    el.querySelectorAll("[data-full]").forEach(b => b.onclick = async () => { const p = flAll().find(x => x.id === b.dataset.full); if (!p) return; b.disabled = true;
+      const q = Object.fromEntries(flOkLines(p).filter(l => flBought(p, l.id)).map(l => [l.id, flQty(flBought(p, l.id))]));
+      if (!(await flPatch(p, {recv:flSign({full:true, q})}, "أكد وصول البضاعة كاملة", "تم تأكيد الوصول"))) b.disabled = false; });
+    el.querySelectorAll("[data-part]").forEach(b => b.onclick = () => flPart(b.dataset.part));
+    if ($("#fl_send")) $("#fl_send").onclick = async () => { const lines = flDraftLines(D); if (!lines.length || flBusy) return; $("#fl_send").disabled = true;
+      if (edit){ if (await flPatch(edit, {lines, note:D.note.trim(), stage:"review", asked:flSign(), back:null}, "عدّل الطلب وأعاد إرساله", "أُرسل للاعتماد")){ flClear(); flDraw(true); } else if ($("#fl_send")) $("#fl_send").disabled = false; return; }
+      flBusy = true; let ok = false;
+      try { const no = Math.max(0, ...(S.raw.buyFlow || []).map(p => n(p.no))) + 1, ref = S.db.collection("buyFlow").doc();
+        ok = await write(() => ref.set({no, date:today(), stage:"review", lines, note:D.note.trim(), bills:[], none:[], asked:flSign(), okd:null, bought:null, recv:null, posted:null, back:null, log:flLog(null, "أرسل الطلب"), deleted:false, ...stamp()}), "أُرسل الطلب للاعتماد"); } finally { flBusy = false; }
+      if (ok){ flClear(); S.flFind = ""; flDraw(true); scrollTo({top:0, behavior:"smooth"}); } else if ($("#fl_send")) $("#fl_send").disabled = false; };
+  }];
+}
+function flPart(id){
+  const p = flAll().find(x => x.id === id); if (!p) return; const L = flOkLines(p).filter(l => flBought(p, l.id));
+  $("#sheet").innerHTML = `<form class="entry fl" id="ffp"><h3 style="margin:0">ما الذي وصل فعلاً؟</h3>
+    ${L.map(l => `<div class="fl-r"><div><b>${esc(l.name)}</b><small>المشترى <span class="num">${flQ(flBought(p, l.id))}</span> ${esc(l.unit)}</small></div><input class="fl-n" data-pq="${l.id}" inputmode="decimal" autocomplete="off" aria-label="${esc(l.name)}" value="${flQ(flBought(p, l.id))}"></div>`).join("")}
+    <input id="fp_n" maxlength="200" placeholder="ملاحظة (تالف، ناقص…)" aria-label="ملاحظة" autocomplete="off">
+    <button class="btn fl-big" type="submit">تأكيد ما وصل</button><button class="btn ghost fl-2" type="button" id="fp_x">إغلاق</button></form>`;
+  $("#modal").classList.add("open"); $("#fp_x").onclick = closeModal; document.querySelectorAll("[data-pq]").forEach(i => i.onfocus = () => i.select());
+  $("#ffp").onsubmit = async e => { e.preventDefault(); const q = {}; document.querySelectorAll("[data-pq]").forEach(i => q[i.dataset.pq] = flQty(i.value));
+    const full = L.every(l => Math.abs(q[l.id] - flBought(p, l.id)) < 1e-6);
+    if (await flPatch(p, {recv:flSign({full, q, note:$("#fp_n").value.trim()})}, full ? "أكد وصول البضاعة كاملة" : "أكد وصول البضاعة مع نقص", "تم تأكيد ما وصل")){ closeModal(); flDraw(true); } };
+}
+
+/* ================= 2 · مسؤول التشغيل: المراجعة والاعتماد ================= */
+function flApprover(){
+  const W = flAll().filter(p => p.stage === "review").sort((a, b) => n(a.no) - n(b.no)), E = S.flE = S.flE || {}, run = flAll().filter(p => ["ask", "buy", "acct"].includes(p.stage)).sort((a, b) => n(b.no) - n(a.no));
+  const of = p => E[p.id] && E[p.id].v === p.updatedAt ? E[p.id] : (E[p.id] = {v:p.updatedAt, q:Object.fromEntries((p.lines || []).map(l => [l.id, n(l.ok)])), extra:[]});
+  const html = `${W.length ? "" : `<div class="empty card">لا توجد طلبات بانتظارك</div>`}${W.map(p => { const e = of(p), L = [...(p.lines || []), ...e.extra]; return `<div class="card fl-c fl-hot" data-card="${p.id}">${flHead(p, `من ${esc((p.asked || {}).name || "")} · ${flTime(flAt(p))}`)}${p.note ? `<div class="note">${esc(p.note)}</div>` : ""}
+      ${L.map(l => { const q = n(e.q[l.id]), ch = Math.abs(q - n(l.ask)) > 1e-6; return `<div class="fl-r"><div><b>${esc(l.name)}</b><small class="${ch ? "fl-ch" : ""}">${!n(l.ask) ? "أضفته أنت" : ch ? `${q ? "" : "لن يُشترى · "}طلب ${esc((p.asked || {}).name || "")} <span class="num">${flQ(l.ask)}</span> ${esc(l.unit)}` : esc(l.unit)}</small></div>${flStep(p.id + ":" + l.id, q, flRead())}</div>`; }).join("")}
+      ${flRead() ? "" : `<button class="btn ghost fl-2" type="button" data-more="${p.id}">+ صنف آخر</button><div class="fl-two"><button class="btn fl-big" type="button" data-okd="${p.id}">اعتماد وإرسال للشراء</button><button class="btn ghost fl-big" type="button" data-ret="${p.id}">إرجاع</button></div>`}</div>`; }).join("")}
+    ${run.length ? `<h3 class="fl-s">طلبات جارية</h3>${run.map(p => `<div class="card fl-c fl-m"><div class="fl-l"><b>طلب <span class="num">${esc(String(p.no))}</span></b>${flChip(p)}</div><div class="small">${flNames(flOkLines(p))}</div>${(p.none || []).length ? `<div class="small fl-ch">لم يتوفر: ${(p.lines || []).filter(l => p.none.includes(l.id)).map(l => esc(l.name)).join("، ")}</div>` : ""}</div>`).join("")}` : ""}`;
+  return [html, el => {
+    flBindSteps(el, k => { const [a, b] = k.split(":"); return E[a].q[b]; }, (k, v) => { const [a, b] = k.split(":"); E[a].q[b] = v; });
+    const get = id => flAll().find(x => x.id === id);
+    el.querySelectorAll("[data-more]").forEach(b => b.onclick = () => flAddItem(x => { const e = E[b.dataset.more], p = get(b.dataset.more); if (!e || !p) return; const ex = x.ing && [...p.lines, ...e.extra].find(l => l.ing === x.ing); if (ex){ e.q[ex.id] = x.q; return; } const id = flId(); e.extra.push({id, ing:x.ing, name:x.name, unit:x.unit, ask:0}); e.q[id] = x.q; }));
+    el.querySelectorAll("[data-ret]").forEach(b => b.onclick = () => { const p = get(b.dataset.ret); if (p) flReturn(p, "ask", "أرجع الطلب لمدير الفرع", "أُرجع الطلب"); });
+    el.querySelectorAll("[data-okd]").forEach(b => b.onclick = async () => { const p = get(b.dataset.okd), e = E[b.dataset.okd]; if (!p || !e) return;
+      const lines = [...p.lines, ...e.extra].map(l => ({...l, ok:flQty(e.q[l.id])})); if (!lines.some(l => l.ok > 0)){ toast("كل الكميات صفر. استخدم «إرجاع» بدلاً من الاعتماد."); return; }
+      const ch = lines.filter(l => Math.abs(l.ok - n(l.ask)) > 1e-6).length; b.disabled = true;
+      if (await flPatch(p, {lines, stage:"buy", okd:flSign(), back:null}, ch ? `اعتمد الطلب بعد تعديل ${ch} من الأصناف` : "اعتمد الطلب كما هو", "اعتُمد الطلب وأُرسل للشراء")){ delete E[p.id]; flDraw(true); } else b.disabled = false; });
+  }];
+}
+
+/* ================= 3 · مسؤول المشتريات: الشراء والفواتير ================= */
+function flBuyer(){
+  const W = flAll().filter(p => p.stage === "buy").sort((a, b) => n(a.no) - n(b.no)), B = S.flB = S.flB || {}, sent = flAll().filter(p => p.stage === "acct" || (p.stage === "done" && (p.date || "") >= addDays(today(), -7))).sort((a, b) => n(b.no) - n(a.no)).slice(0, 10);
+  const of = p => B[p.id] || (B[p.id] = {q:{}, a:{}, sup:"", files:[]});
+  const html = `${W.length ? "" : `<div class="empty card">لا توجد طلبات للشراء الآن</div>`}${W.map(p => { const d = of(p), left = flLeft(p), none = (p.lines || []).filter(l => (p.none || []).includes(l.id)), sum = r2(sumBy(left, l => flNum(d.a[l.id]))), all = r2(flSum(p) + sum);
+      return `<div class="card fl-c fl-hot">${flHead(p, `اعتمده ${esc((p.okd || {}).name || "")} · ${flTime((p.okd || {}).at)}`)}${flBack(p)}${p.note ? `<div class="note">${esc(p.note)}</div>` : ""}
+      ${(p.bills || []).map((b, i) => `<div class="fl-b"><div class="fl-l"><b>الفاتورة <span class="num">${i + 1}</span> · ${esc(b.supplier)}</b><b class="num">${fmt(flBillSum(b))}</b></div><div>${b.lines.map(l => { const x = p.lines.find(z => z.id === l.l) || {}; return `${esc(x.name || "")} <span class="num">${flQ(l.q)}</span>`; }).join(" · ")}</div><div class="fl-l"><span class="small">${n(b.att) ? "الصورة مرفقة" : "بدون صورة"}</span>${flRead() ? "" : `<button class="btn ghost sm" type="button" data-bdel="${p.id}:${b.id}">حذف وإعادة الإدخال</button>`}</div></div>`).join("")}
+      ${left.length && !flRead() ? `<div class="fl-n1"><label>المحل أو المورد<input data-sup="${p.id}" list="fl_sups" maxlength="60" autocomplete="off" value="${esc(d.sup)}"></label>
+        ${left.map(l => `<div class="fl-it"><div class="fl-l"><div><b>${esc(l.name)}</b> <small>المعتمد <span class="num">${flQ(l.ok)}</span> ${esc(l.unit)}</small></div><button class="btn ghost sm" type="button" data-none="${p.id}:${l.id}">لم يتوفر</button></div>
+          <div class="fl-two2"><label>اشتريت (${esc(l.unit)})<input data-bq="${p.id}:${l.id}" inputmode="decimal" autocomplete="off" value="${esc(d.q[l.id] != null ? d.q[l.id] : flQ(l.ok))}"></label><label>المبلغ (ريال)<input data-ba="${p.id}:${l.id}" inputmode="decimal" autocomplete="off" value="${esc(d.a[l.id] || "")}"></label></div></div>`).join("")}
+        <label class="btn ghost fl-2 fl-ph" for="fl_ph_${p.id}">${d.files.length ? `الصور المرفقة: <span class="num">${d.files.length}</span> · إضافة صورة` : "صوّر الفاتورة"}</label><input id="fl_ph_${p.id}" data-ph="${p.id}" type="file" accept="image/*" multiple hidden>
+        ${d.files.length ? `<div class="fl-th">${d.files.map((f, i) => `<button type="button" data-phx="${p.id}:${i}" aria-label="حذف الصورة"><img src="${f.url}" alt=""><span>×</span></button>`).join("")}</div>` : ""}
+        ${left.length > 1 ? `<button class="btn ghost fl-2" type="button" data-bsave="${p.id}">${d.arm === "save" ? "بدون صورة؟ اضغط مرة أخرى للمتابعة" : "حفظ هذه الفاتورة، والباقي من محل آخر"}</button>` : ""}</div>` : ""}
+      ${none.map(l => `<div class="fl-l fl-no"><span><b>${esc(l.name)}</b> · لم يتوفر</span>${flRead() ? "" : `<button class="btn ghost sm" type="button" data-unnone="${p.id}:${l.id}">تراجع</button>`}</div>`).join("")}
+      <div class="fl-foot"><div class="fl-l"><span>المجموع من العهدة</span><b class="num fl-tot" data-tot="${p.id}">${fmt(all)}</b></div>${flRead() ? "" : `<button class="btn fl-big" type="button" data-bsend="${p.id}">${d.arm === "send" ? "بدون صورة؟ اضغط مرة أخرى" : "تم الشراء · إرسال"}</button>`}</div></div>`; }).join("")}
+    <datalist id="fl_sups">${(S.suppliers || []).map(s => `<option value="${esc(s.name)}">`).join("")}</datalist>
+    ${sent.length ? `<h3 class="fl-s">أرسلتها للمحاسب</h3>${sent.map(p => `<div class="card fl-c fl-m"><div class="fl-l"><b>طلب <span class="num">${esc(String(p.no))}</span> · <span class="num">${fmt(flSum(p))}</span></b>${flChip(p)}</div></div>`).join("")}` : ""}`;
+  return [html, el => {
+    const two = v => v.split(":"), get = id => flAll().find(x => x.id === id);
+    const tot = id => { const p = get(id), t = el.querySelector(`[data-tot="${id}"]`); if (p && t) t.textContent = fmt(r2(flSum(p) + sumBy(flLeft(p), l => flNum(B[id].a[l.id])))); };
+    el.querySelectorAll("[data-sup]").forEach(i => i.oninput = () => { B[i.dataset.sup].sup = i.value; });
+    el.querySelectorAll("[data-bq]").forEach(i => { i.onfocus = () => i.select(); i.oninput = () => { const [a, b] = two(i.dataset.bq); B[a].q[b] = i.value; }; });
+    el.querySelectorAll("[data-ba]").forEach(i => { i.onfocus = () => i.select(); i.oninput = () => { const [a, b] = two(i.dataset.ba); B[a].a[b] = i.value; tot(a); }; });
+    el.querySelectorAll("[data-ph]").forEach(i => i.onchange = () => { B[i.dataset.ph].arm = ""; for (const f of i.files) B[i.dataset.ph].files.push({f, url:URL.createObjectURL(f)}); i.value = ""; flDraw(true); });
+    el.querySelectorAll("[data-phx]").forEach(b => b.onclick = () => { const [a, i] = two(b.dataset.phx), x = B[a].files.splice(+i, 1)[0]; if (x) URL.revokeObjectURL(x.url); flDraw(true); });
+    el.querySelectorAll("[data-none]").forEach(b => b.onclick = async () => { const [a, l] = two(b.dataset.none), p = get(a); if (p && await flPatch(p, {none:[...(p.none || []), l]}, "لم يتوفر: " + ((p.lines.find(x => x.id === l) || {}).name || ""))) flDraw(true); });
+    el.querySelectorAll("[data-unnone]").forEach(b => b.onclick = async () => { const [a, l] = two(b.dataset.unnone), p = get(a); if (p && await flPatch(p, {none:(p.none || []).filter(x => x !== l)}, "تراجع عن «لم يتوفر»")) flDraw(true); });
+    el.querySelectorAll("[data-bdel]").forEach(b => armDelete(b, async () => { const [a, bid] = two(b.dataset.bdel), p = get(a), x = p && p.bills.find(z => z.id === bid); if (!x) return;
+      if (await flPatch(p, {bills:p.bills.filter(z => z.id !== bid)}, "حذف فاتورة " + x.supplier + " لإعادة إدخالها")){ B[a].sup = x.supplier; x.lines.forEach(l => { B[a].q[l.l] = flQ(l.q); B[a].a[l.l] = String(l.a); }); flDraw(true); } }, "اضغط مرة أخرى للحذف"));
+    /* the open boxes as one bill: the items with an amount */
+    const take = (p, whole) => { const d = B[p.id], L = flLeft(p), filled = L.filter(l => flNum(d.a[l.id]) > 0), miss = L.filter(l => !(flNum(d.a[l.id]) > 0));
+      if (whole && miss.length){ toast(`اكتب مبلغ «${miss[0].name}»، أو اضغط «لم يتوفر»`); return null; }
+      if (!filled.length){ toast("اكتب مبلغ صنف واحد على الأقل"); return null; }
+      const zero = filled.find(l => !flQty(d.q[l.id] != null ? d.q[l.id] : l.ok)); if (zero){ toast(`اكتب الكمية المشتراة من «${zero.name}»`); return null; }
+      if (!normName(d.sup)){ toast("اكتب اسم المحل أو المورد"); const s = el.querySelector(`[data-sup="${p.id}"]`); if (s) s.focus(); return null; }
+      return {id:flId(), supplier:normName(d.sup), att:0, no:"", category:"", invId:"", lines:filled.map(l => ({l:l.id, q:flQty(d.q[l.id] != null ? d.q[l.id] : l.ok), a:r2(flNum(d.a[l.id]))}))}; };
+    const photos = async (p, b) => { const F = B[p.id].files; for (const x of F){ if (!x.done){ await storeAttachment(`buyFlow/${p.id}/${b.id}`, x.f); x.done = true; } b.att++; } };
+    const go = async (p, whole, btn) => { if (flBusy) return; const L = flLeft(p), d = B[p.id]; let b = null;
+      if (L.length){ b = take(p, whole); if (!b) return;
+        /* kept with the bill, not on the button: a redraw between the two presses must not lose the question */
+        const k = whole ? "send" : "save"; if (!d.files.length && d.arm !== k){ d.arm = k; flDraw(true); setTimeout(() => { if (d.arm === k){ d.arm = ""; flDraw(); } }, 7000); return; } d.arm = ""; }
+      if (navigator.onLine === false){ toast("لا يوجد اتصال بالإنترنت — لم يُرسل شيء. ما كتبته محفوظ على الشاشة."); return; }
+      btn.disabled = true; btn.textContent = "جارٍ الإرسال…";
+      if (b){ b.id = d.bid || (d.bid = b.id); try { await photos(p, b); } catch(e){ toast("تعذّر رفع الصورة. أعد المحاولة."); flDraw(true); return; } }
+      const bills = [...(p.bills || []), ...(b ? [b] : [])], patch = {bills};
+      if (whole){ const p2 = {...p, bills}, nothing = !bills.length;
+        /* returned by the accountant and the quantities changed: the arrival is confirmed again */
+        const same = p.recv && flOkLines(p2).every(l => Math.abs(flBought(p2, l.id) - n((p.recv.b || {})[l.id])) < 1e-6);
+        Object.assign(patch, {stage: nothing ? "done" : "acct", bought:flSign({emp:S.canEdit ? "" : teamBuyer()}), back:null}, p.recv && !same ? {recv:null} : {}); }
+      const ok = await flPatch(p, patch, whole ? (bills.length ? "سجّل الشراء وأرسله" : "لم يتوفر أي صنف") : "حفظ فاتورة " + b.supplier, whole ? "أُرسل للمحاسب، وينتظر تأكيد الوصول" : "حُفظت الفاتورة");
+      if (ok){ d.files.forEach(x => URL.revokeObjectURL(x.url)); B[p.id] = {q:whole ? {} : d.q, a:whole ? {} : d.a, sup:"", files:[]}; if (b) b.lines.forEach(l => { delete B[p.id].q[l.l]; delete B[p.id].a[l.l]; }); }
+      flDraw(true); };
+    el.querySelectorAll("[data-bsave]").forEach(b => b.onclick = () => { const p = get(b.dataset.bsave); if (p) go(p, false, b); });
+    el.querySelectorAll("[data-bsend]").forEach(b => b.onclick = () => { const p = get(b.dataset.bsend); if (p) go(p, true, b); });
+  }];
+}
+
+/* ================= 4 · المحاسب: المطابقة والتسجيل ================= */
+/* the category of a bill: the supplier's own, else that of its last invoice */
+function flCat(b){
+  if (b.category) return b.category; const s = supplierOf(b.supplier); if (s && s.category) return s.category;
+  const k = supKey(b.supplier), x = (S.invoices || []).filter(v => v.category && supKey(v.supplier || "") === k).sort((a, c) => a.date < c.date ? 1 : -1)[0]; return x ? x.category : "";
+}
+/* whose custody pays: the holder set on the buyer's account, matched to the custody page's own spelling */
+const flHolder = p => { const nm = (p.bought || {}).emp || (p.bought || {}).name || ""; const c = custodyBalances().find(z => buyerKey(z.name) === buyerKey(nm)); return c ? c.name : ""; };
+const flDay = p => { const t = (p.bought || {}).at; return t ? iso(new Date(t)) : today(); };
+const flInvId = (p, b) => `bf_${p.id}_${b.id}`;
+function flAcct(){
+  const W = flAll().filter(p => p.stage === "acct").sort((a, b) => !!b.recv - !!a.recv || n(a.no) - n(b.no)), A = S.flA = S.flA || {}, own = custodyBalances().map(c => c.name);
+  const of = p => A[p.id] || (A[p.id] = {ok:{}, no:{}, cat:{}, date:{}, emp:null});
+  const html = `${W.length ? "" : `<div class="empty card">لا توجد مشتريات بانتظار المراجعة</div>`}${W.map(p => { const d = of(p), sh = flShort(p), emp = d.emp != null ? d.emp : flHolder(p), one = (p.bills || []).length === 1;
+      return `<div class="card fl-c ${p.recv ? "fl-hot" : ""}">${flHead(p, `طلبه ${esc((p.asked || {}).name || "")} · اعتمده ${esc((p.okd || {}).name || "")} · اشتراه ${esc((p.bought || {}).name || "")} ${flTime((p.bought || {}).at)}`)}
+      ${!p.recv ? `<div class="note warn">بانتظار مدير الفرع ليؤكد وصول البضاعة. يُعتمد التسجيل بعد التأكيد.</div>` : sh.length ? `<div class="note bad"><b>وصل أقل مما اشتُري:</b> ${sh.map(l => `${esc(l.name)} (المشترى <span class="num">${flQ(flBought(p, l.id))}</span>، وصل <span class="num">${flQ((p.recv.q || {})[l.id])}</span>)`).join("، ")}${p.recv.note ? " · " + esc(p.recv.note) : ""}</div>` : `<div class="note ok">${esc(p.recv.name || "")} أكد وصول البضاعة كاملة${p.recv.note ? " · " + esc(p.recv.note) : ""}</div>`}
+      <div class="tw"><table class="fl-tb"><thead><tr><th>الصنف</th><th class="n">المطلوب</th><th class="n">المعتمد</th><th class="n">المشترى</th><th class="n">وصل</th>${one ? "" : `<th class="n">الفاتورة</th>`}<th class="n">المبلغ</th></tr></thead><tbody>
+      ${(p.lines || []).map(l => { const q = flBought(p, l.id), i = (p.bills || []).findIndex(b => b.lines.some(z => z.l === l.id)), a = sumBy(p.bills || [], b => sumBy(b.lines.filter(z => z.l === l.id), z => n(z.a))), rq = p.recv ? n((p.recv.q || {})[l.id]) : null, no = (p.none || []).includes(l.id);
+        const c = (v, was) => `<td class="n num ${Math.abs(n(v) - n(was)) > 1e-6 ? "fl-ch" : ""}">${flQ(v)}</td>`;
+        return `<tr><td><b>${esc(l.name)}</b> <small class="muted">${esc(l.unit)}</small></td><td class="n num">${n(l.ask) ? flQ(l.ask) : "—"}</td>${c(l.ok, l.ask)}${no ? `<td class="n fl-ch">لم يتوفر</td><td class="n">—</td>` : !n(l.ok) ? `<td class="n">—</td><td class="n">—</td>` : c(q, l.ok) + (rq == null ? `<td class="n">—</td>` : c(rq, q))}${one ? "" : `<td class="n num">${i < 0 ? "—" : i + 1}</td>`}<td class="n num">${a ? fmt(a) : "—"}</td></tr>`; }).join("")}
+      </tbody><tfoot><tr><td><b>المجموع</b></td><td></td><td></td><td></td><td></td>${one ? "" : "<td></td>"}<td class="n"><b class="num fl-tot">${fmt(flSum(p))}</b></td></tr></tfoot></table></div>
+      ${(p.bills || []).map((b, i) => { const cat = d.cat[b.id] != null ? d.cat[b.id] : flCat(b); return `<div class="fl-bill"><div class="fl-l"><b>${one ? "" : `<span class="num">${i + 1}</span> · `}${esc(b.supplier)}</b><b class="num fl-tot">${fmt(flBillSum(b))}</b></div><div class="att-row" data-pics="${p.id}:${b.id}">${n(b.att) ? `<span class="small muted">جارٍ تحميل الصورة…</span>` : `<span class="small fl-ch">بدون صورة</span>`}</div>
+        ${p.recv && !flRead() ? `<div class="fl-g"><label>رقم الفاتورة<input data-no="${p.id}:${b.id}" maxlength="40" autocomplete="off" value="${esc(d.no[b.id] || "")}"></label><label>تاريخ الفاتورة<input data-dt="${p.id}:${b.id}" type="date" max="${today()}" value="${esc(d.date[b.id] || flDay(p))}"></label><label>التصنيف<select data-cat="${p.id}:${b.id}">${opts(S.settings.categories, cat, "اختر التصنيف")}</select></label></div>
+        <label class="fl-ck"><input type="checkbox" data-ck="${p.id}:${b.id}" ${d.ok[b.id] ? "checked" : ""}> المبلغ مطابق للفاتورة الورقية</label>` : ""}</div>`; }).join("")}
+      ${p.recv && !flRead() ? `<div class="fl-g"><label>تُخصم من عهدة<select data-emp="${p.id}">${opts(own, emp, "اختر صاحب العهدة")}</select></label></div>
+        <div class="fl-two"><button class="btn fl-big" type="button" data-post="${p.id}" ${(p.bills || []).every(b => d.ok[b.id]) && !S.flPosting ? "" : "disabled"}>${d.dup ? "تسجيل رغم التشابه" : "اعتماد التسجيل"}</button><button class="btn ghost fl-big" type="button" data-aret="${p.id}">إرجاع للمشتري</button></div><p class="small muted" style="margin:0">لا يدخل المبلغ في الحسابات والعهدة إلا بعد الاعتماد.</p>` : ""}</div>`; }).join("")}`;
+  return [html, el => {
+    const two = v => v.split(":"), get = id => flAll().find(x => x.id === id);
+    el.querySelectorAll("[data-pics]").forEach(async box => { const [a, b] = two(box.dataset.pics), bill = ((get(a) || {}).bills || []).find(x => x.id === b); if (!bill || !n(bill.att)) return;
+      const k = a + "/" + b, C = S.flPics = S.flPics || {}, L = C[k] || await loadAttachments("buyFlow/" + k); if (L.length) C[k] = L; if (!box.isConnected) return; box.innerHTML = attThumbs(L) || `<span class="small fl-ch">تعذّر تحميل الصورة</span>`; bindThumbs(box); });
+    el.querySelectorAll("[data-no]").forEach(i => i.oninput = () => { const [a, b] = two(i.dataset.no); A[a].no[b] = i.value; });
+    el.querySelectorAll("[data-dt]").forEach(i => i.onchange = () => { const [a, b] = two(i.dataset.dt); A[a].date[b] = i.value; });
+    el.querySelectorAll("[data-cat]").forEach(i => i.onchange = () => { const [a, b] = two(i.dataset.cat); A[a].cat[b] = i.value; });
+    el.querySelectorAll("[data-emp]").forEach(i => i.onchange = () => { A[i.dataset.emp].emp = i.value; });
+    el.querySelectorAll("[data-ck]").forEach(i => i.onchange = () => { const [a, b] = two(i.dataset.ck), p = get(a); A[a].ok[b] = i.checked; const btn = el.querySelector(`[data-post="${a}"]`); if (btn && p) btn.disabled = !p.bills.every(x => A[a].ok[x.id]); });
+    el.querySelectorAll("[data-aret]").forEach(b => b.onclick = () => { const p = get(b.dataset.aret); if (p) flReturn(p, "buy", "أرجع التسجيل للمشتري", "أُرجع للمشتري", {recv:{...p.recv, b:Object.fromEntries(flOkLines(p).map(l => [l.id, flQty(flBought(p, l.id))]))}}); });
+    el.querySelectorAll("[data-post]").forEach(b => b.onclick = () => { const p = get(b.dataset.post); if (p) flPost(p, b); });
+  }];
+}
+async function flPost(p, btn){
+  const d = S.flA[p.id], emp = d.emp != null ? d.emp : flHolder(p);
+  if (flBusy || S.flPosting) return;
+  if (!p.recv || p.stage !== "acct") return;
+  if (!emp){ toast("اختر صاحب العهدة التي تُخصم منها المشتريات"); const s = document.querySelector(`[data-emp="${p.id}"]`); if (s) s.focus(); return; }
+  const J = p.bills.map(b => ({b, iid:flInvId(p, b), cat:d.cat[b.id] != null ? d.cat[b.id] : flCat(b), date:d.date[b.id] || flDay(p), no:(d.no[b.id] || "").trim()}));
+  const bad = J.find(x => !x.cat); if (bad){ toast(`اختر تصنيف فاتورة «${bad.b.supplier}»`); return; }
+  if (J.some(x => !/^\d{4}-\d{2}-\d{2}$/.test(x.date) || x.date > today())){ toast("تاريخ الفاتورة غير صحيح"); return; }
+  /* the same paper entered before on the invoices page (or twice here): ask once */
+  const dup = J.find(x => (S.invoices || []).some(v => v.id !== x.iid && supKey(v.supplier || "") === supKey(x.b.supplier) && (x.no ? String(v.no || "").trim() === x.no : v.date === x.date && Math.abs(invTotal(v) - flBillSum(x.b)) < 0.005)));
+  if (dup && !d.dup){ d.dup = 1; flDraw(true); toast(`توجد فاتورة مشابهة لـ«${dup.b.supplier}» مسجلة من قبل. تأكد أنها ليست مكررة.`); return; }
+  S.flPosting = true; btn.disabled = true; btn.textContent = "جارٍ التسجيل…";
+  let ok = true;
+  try {
+    for (const x of J){
+      const prod = (S.settings.productionCategories || []).includes(x.cat), k = pgOfCat(x.cat), tot = flBillSum(x.b);
+      const L = x.b.lines.map(l => ({...(p.lines.find(z => z.id === l.l) || {}), q:n(l.q), a:r2(n(l.a))}));
+      const data = {date:x.date, no:x.no, supplier:x.b.supplier, category:x.cat, beforeTax:tot, vat:null, pay:"من العهدة", status:"مدفوعة", production:prod, pgroup:prod ? k : null, buyer:emp, cashDate:null, qty:null, unit:null, po:null, pays:null, split:null, flow:p.id,
+        items:(it => it.length ? it : null)(L.filter(l => l.ing).map(l => ({ing:l.ing, q:l.q, a:l.a}))),
+        lines:prod ? L.map(l => ({d:l.name, q:l.q, u:l.unit || "وحدة", k, a:l.a, ...(l.ing ? {ing:l.ing} : {})})) : null,
+        notes:`طلب شراء رقم ${p.no}${prod ? "" : " · " + L.map(l => `${l.name} ${flQ(l.q)} ${l.unit || ""}`.trim()).join("، ")}`, att:n(x.b.att)};
+      if (!(ok = await recWrite("invoices", x.iid, data, null, ""))) break;
+      if (!(ok = await syncInvCus(x.iid, data))) break;
+      /* the pictures move to the invoice, so they open from the invoices page too */
+      if (n(x.b.att)) for (const a of await loadAttachments(`buyFlow/${p.id}/${x.b.id}`)) if (!(ok = await write(() => S.db.doc("attachments/" + a.id).update({parent:"invoices/" + x.iid}), ""))) break;
+      if (!ok) break;
+    }
+    if (ok) ok = await flPatch(p, {stage:"done", back:null, posted:flSign({emp, total:flSum(p)}), bills:p.bills.map(b => { const x = J.find(z => z.b.id === b.id); return {...b, no:x.no, category:x.cat, date:x.date, invId:x.iid}; })}, "اعتمد التسجيل", "سُجّلت المشتريات وخُصمت من العهدة");
+    if (ok) delete S.flA[p.id];
+    else toast("لم يكتمل التسجيل. اضغط «اعتماد التسجيل» مرة أخرى ليُستكمل، ولن يتكرر ما سُجّل.");
+  } finally { S.flPosting = false; flDraw(true); }
+}
+
+/* ================= المتابعة ================= */
+function flWatch(){
+  const [a, b] = curR(), open = flAll().filter(p => !["done", "cancelled"].includes(p.stage)).sort((x, y) => flAt(x) < flAt(y) ? -1 : 1), old = flAll().filter(p => ["done", "cancelled"].includes(p.stage) && (p.date || "") >= a && (p.date || "") <= b).sort((x, y) => n(y.no) - n(x.no));
+  const since = p => { const t = ((p.log || []).slice(-1)[0] || {}).at || flAt(p), h = Math.floor((Date.now() - new Date(t)) / 36e5); return h < 1 ? "منذ أقل من ساعة" : h < 24 ? `منذ <span class="num">${h}</span> ساعة` : `منذ <span class="num">${Math.floor(h / 24)}</span> يوم`; };
+  const bar = p => { const k = p.stage === "done" ? 5 : p.stage === "acct" ? (p.recv ? 4 : 3) : p.stage === "buy" ? 2 : p.stage === "review" ? 1 : 0; return `<div class="fl-bar ${p.stage}" aria-hidden="true">${[1,2,3,4,5].map(i => `<i class="${i <= k ? "on" : ""}"></i>`).join("")}</div>`; };
+  const row = p => `<button type="button" class="card fl-c fl-m fl-w" data-see="${p.id}"><div class="fl-l"><b>طلب <span class="num">${esc(String(p.no))}</span></b><b class="num">${flSum(p) ? fmt(flSum(p)) : "—"}</b></div>${bar(p)}<div class="fl-l small"><b>${p.stage === "acct" && !p.recv ? "بانتظار تأكيد الوصول" : FL_WHERE[p.stage]}</b><span class="muted">${["done", "cancelled"].includes(p.stage) ? `<span class="num">${dmy(p.date)}</span>` : since(p)}</span></div></button>`;
+  const html = `<h3 class="fl-s">طلبات جارية</h3>${open.map(row).join("") || `<div class="empty card">لا توجد طلبات جارية</div>`}<h3 class="fl-s">المنتهية · ${esc(rgShort())}${old.length ? ` · <span class="num">${fmt(sumBy(old.filter(p => p.stage === "done"), flSum))}</span> ريال` : ""}</h3>${old.map(row).join("") || `<div class="empty card">لا توجد طلبات منتهية في هذه الفترة</div>`}`;
+  return [html, el => el.querySelectorAll("[data-see]").forEach(x => x.onclick = () => flSee(x.dataset.see))];
+}
+function flSee(id){
+  const p = flAll().find(x => x.id === id); if (!p) return;
+  $("#sheet").innerHTML = `<div class="entry fl"><div class="fl-l"><h3 style="margin:0">طلب رقم <span class="num">${esc(String(p.no))}</span></h3>${flChip(p)}</div>${flBack(p)}
+    ${(p.lines || []).map(l => { const q = flBought(p, l.id); return `<div class="fl-l fl-li"><b>${esc(l.name)}</b><span class="small">طُلب <span class="num">${flQ(l.ask)}</span>${p.okd ? ` · اعتُمد <span class="num">${flQ(l.ok)}</span>` : ""}${(p.none || []).includes(l.id) ? " · لم يتوفر" : q ? ` · اشتُري <span class="num">${flQ(q)}</span>` : ""}${p.recv && q ? ` · وصل <span class="num">${flQ((p.recv.q || {})[l.id])}</span>` : ""}</span></div>`; }).join("")}
+    ${(p.bills || []).map(b => `<div class="fl-l"><span>${esc(b.supplier)}${b.no ? ` · <span class="num">${esc(b.no)}</span>` : ""}</span><b class="num">${fmt(flBillSum(b))}</b></div><div class="att-row" data-sp="${b.invId ? "invoices/" + b.invId : `buyFlow/${p.id}/${b.id}`}"></div>`).join("")}
+    <h4 style="margin:8px 0 0">ما حدث</h4>${(p.log || []).map(x => `<div class="small"><b>${esc(x.name || "")}</b>: ${esc(x.act)} · <span class="muted">${flTime(x.at)}</span></div>`).join("")}
+    <button class="btn ghost fl-2" type="button" id="fs_x">إغلاق</button>${S.canEdit && !["done", "cancelled"].includes(p.stage) ? `<button class="btn danger fl-2" type="button" id="fs_c">إلغاء الطلب</button>` : ""}</div>`;
+  $("#modal").classList.add("open"); $("#fs_x").onclick = closeModal;
+  document.querySelectorAll("[data-sp]").forEach(async x => { const L = await loadAttachments(x.dataset.sp); if (x.isConnected){ x.innerHTML = attThumbs(L); bindThumbs(x); } });
+  if ($("#fs_c")) armDelete($("#fs_c"), async () => { if (await flPatch(p, {stage:"cancelled"}, "ألغى الطلب", "أُلغي الطلب")) closeModal(); }, "اضغط مرة أخرى لتأكيد الإلغاء");
+}
+
+VIEWS.flow = {v:viewFlow, bind:bindFlow, list:renderFlow};
+/* the first purchasing page is replaced by this one; an old link or shortcut to it opens here */
+VIEWS.buy = VIEWS.flow;
+if (location.hash === "#buy") history.replaceState(null, "", "#flow");
+addEventListener("hashchange", e => { if (location.hash === "#buy"){ e.stopImmediatePropagation(); location.replace("#flow"); } }, true);
+
+/* the owner's full backup (الإعدادات ← النسخ الاحتياطي) covers the requests too */
+addEventListener("load", () => { const L = window.__accFb && window.__accFb.backup && window.__accFb.backup.ACC_COLLS; if (L && !L.includes("buyFlow")) L.push("buyFlow"); });

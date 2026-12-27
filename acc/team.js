@@ -9,10 +9,14 @@
 
 const TEAM_ROLES = {
   ops:{l:"مدير التشغيل / الشيف", home:"ops", views:["ops","kitchen"],
-    d:"صفحته «التشغيل اليومي»: جرد المكونات، دفعات التحضير، استلام البضاعة من المشتري، ورفع طلبات الشراء بالنواقص."},
-  buyer:{l:"مسؤول المشتريات", home:"buy", views:["buy","invoices","suppliers","custody"],
-    d:"صفحته «المشتريات»: الطلبات المعتمدة، إرسالها للمورد، وتسجيل الفاتورة من عهدته، ورصيد عهدته."},
-  accountant:{l:"محاسب / مدخل بيانات", home:"guide", views:["guide","daily","sales","invoices","suppliers","custody","recon"],
+    d:"صفحته «التشغيل اليومي»: جرد المكونات، ودفعات التحضير، والنواقص المتوقعة."},
+  branch:{l:"مدير الفرع", home:"flow", views:["flow"],
+    d:"صفحته «المشتريات»: يطلب الأصناف بالكميات، ويؤكد وصول البضاعة. لا يرى غيرها."},
+  approver:{l:"مسؤول التشغيل (اعتماد المشتريات)", home:"flow", views:["flow"],
+    d:"صفحته «المشتريات»: يراجع طلبات مدير الفرع ويعدّلها ويعتمدها أو يرجعها. لا يرى غيرها."},
+  buyer:{l:"مسؤول المشتريات", home:"flow", views:["flow"],
+    d:"صفحته «المشتريات»: الطلبات المعتمدة، وتسجيل ما اشتراه وصور الفواتير. اكتب اسمه في «العهدة باسم» كما هو في صفحة العهد. لا يرى غيرها."},
+  accountant:{l:"محاسب / مدخل بيانات", home:"guide", views:["guide","daily","sales","invoices","flow","suppliers","custody","recon"],
     d:"صفحته «دليل العمل اليومي»: المبيعات والفواتير والعهد والمطابقة، مثل حساب الإدخال الحالي."},
   partner:{l:"شريك (اطلاع واعتماد)", home:"dashboard", views:null,
     d:"يرى كل الصفحات دون تعديل، ويوافق على طلبات الشراء فوق حد قرار الشريكين بعد اعتماد المالك."}
@@ -188,15 +192,11 @@ function renderOps(){
       ${B.length ? `<div class="tw"><table><thead><tr><th>المحضّر</th><th class="n">الداخل</th><th class="n">الناتج</th><th class="n">الناتج %</th><th class="n">المعيار</th></tr></thead><tbody>${B.map(b => { const g = ktIng(b.ing), s = g ? ktStdYield(g) : null, yy = n(b.inW) ? n(b.outW) / n(b.inW) : null;
         return `<tr class="click" data-opb="${esc(b.id)}"><td>${esc(g ? g.name : "—")}</td><td class="n num">${ktQ(b.inW)}</td><td class="n num">${ktQ(b.outW)}</td><td class="n"><b class="num" style="color:${s != null && yy != null && yy < s - 0.02 ? "var(--bad,#C62828)" : "inherit"}">${yy == null ? "—" : pct(yy)}</b></td><td class="n num">${s == null ? "—" : pct(s)}</td></tr>`; }).join("")}</tbody></table></div>` : ""}
       <div class="actions">${S.canWrite ? `<button class="btn${B.length ? " ghost" : ""}" type="button" id="op_bt">تسجيل دفعة</button>` : ""}</div>`) : ""}
-    ${wsTask(!rec.length, `استلام البضاعة${rec.length ? ` <span class="pill warn">${rec.length}</span>` : ""}`, rec.length ? `<p class="small muted" style="margin:6px 0">عند وصول المشتري بالبضاعة: زِنها وأكّد الكمية المستلمة. يقارنها البرنامج بالمطلوب وبالفاتورة.</p>${rec.map(p => poCard(p, S.canWrite ? `<button class="btn sm" type="button" data-wrv="${esc(p.id)}" style="background:#1B7A57">استلام</button>` : "")).join("")}` : `<p class="small muted" style="margin:6px 0">لا توجد بضاعة بانتظار الاستلام.</p>`)}
-    ${wsTask(!sug.length, "النواقص وطلب الشراء", sug.length ? `<p class="small muted" style="margin:6px 0">حسب الرصيد بعد الجرد، والمتوقع بيعه في الأيام القادمة، والحد الأدنى، وما هو مطلوب أصلاً.</p>
-      <div class="tw"><table><thead><tr><th></th><th>المكوّن</th><th class="n">الرصيد</th><th class="n">المتوقع</th><th>الكمية</th></tr></thead><tbody>
-      ${sug.map(r => `<tr><td><input type="checkbox" data-opn="${esc(r.g.id)}" ${S.opsPick[r.g.id].on ? "checked" : ""} aria-label="اختيار"></td><td><b>${esc(r.g.name)}</b></td><td class="n num">${r.noCount ? "—" : ktQ(r.have)}</td><td class="n num">${ktQ(r.fc)}</td>
-        <td><input data-opq="${esc(r.g.id)}" type="number" step="0.001" min="0" inputmode="decimal" value="${S.opsPick[r.g.id].q}" style="max-width:100px"> <small class="muted">${esc(r.g.unit || "")}</small></td></tr>`).join("")}</tbody></table></div>
-      <div class="f"><label for="op_note">ملاحظة للمشتري</label><input id="op_note" placeholder="اختياري"></div>
-      <div class="actions">${S.canWrite ? `<button class="btn" type="button" id="op_po">رفع طلب الشراء</button>` : ""}<span class="small muted">يُرسل للاعتماد ثم للمشتري، طلب لكل مورد</span></div>` : `<p class="small muted" style="margin:6px 0">المخزون يكفي حسب آخر جرد والمبيعات المتوقعة.</p>`)}
-    <h3 style="margin:16px 0 8px;font-size:16px">طلبات الشراء (آخر 7 أيام)</h3>
-    ${mine.length ? mine.map(p => poCard(p, "")).join("") : `<div class="empty card">لا توجد طلبات</div>`}
+    ${wsTask(!sug.length, "النواقص المتوقعة", sug.length ? `<p class="small muted" style="margin:6px 0">حسب الرصيد بعد الجرد، والمتوقع بيعه في الأيام القادمة، والحد الأدنى، وما هو مطلوب أصلاً.</p>
+      <div class="tw"><table><thead><tr><th>المكوّن</th><th class="n">الرصيد</th><th class="n">المتوقع</th><th class="n">الناقص</th></tr></thead><tbody>
+      ${sug.map(r => `<tr><td><b>${esc(r.g.name)}</b></td><td class="n num">${r.noCount ? "—" : ktQ(r.have)}</td><td class="n num">${ktQ(r.fc)}</td>
+        <td class="n num">${ktQ(r.q)} <small class="muted">${esc(r.g.unit || "")}</small></td></tr>`).join("")}</tbody></table></div>
+      <p class="small muted" style="margin:8px 0 0">للاطلاع. يُطلب الشراء من صفحة «المشتريات».</p>` : `<p class="small muted" style="margin:6px 0">المخزون يكفي حسب آخر جرد والمبيعات المتوقعة.</p>`)}
     ${top.length ? `<h3 style="margin:16px 0 8px;font-size:16px">استهلاك أمس حسب المبيعات <span class="small muted">(${dmy(y)})</span></h3>
       <div class="card tw"><table><thead><tr><th>المكوّن</th><th class="n">الكمية</th></tr></thead><tbody>${top.map(r => `<tr><td>${esc(r.g.name)}</td><td class="n num">${ktQ(r.v)} <small class="muted">${esc(r.g.unit || "")}</small></td></tr>`).join("")}</tbody></table></div>` : ""}`;
   wsBindCommon(el);

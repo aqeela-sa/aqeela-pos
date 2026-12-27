@@ -975,8 +975,8 @@ nav.tabs a[hidden],.nav-more[hidden]{display:none!important}
 .acc-lg button:disabled{opacity:.6}
 .acc-lg-err{background:#FDECEE;color:#B3261E;border-radius:10px;padding:10px 12px;font-size:14px}
 </style>
-<link rel="stylesheet" href="pro.css?v=11">
-<script src="pro.js?v=11"></script>
+<link rel="stylesheet" href="pro.css?v=12">
+<script src="pro.js?v=12"></script>
 <script src="pro-dash.js?v=2"></script>
 </head>
 <body>
@@ -999,7 +999,7 @@ nav.tabs a[hidden],.nav-more[hidden]{display:none!important}
     <a href="#budget" data-v="budget" class="more">الميزانية الشهرية</a>
     <a href="#kitchen" data-v="kitchen">الوصفات والمخزون</a>
     <a href="#ops" data-v="ops" class="more">التشغيل اليومي</a>
-    <a href="#buy" data-v="buy" class="more">المشتريات</a>
+    <a href="#flow" data-v="flow">المشتريات</a>
     <a href="#stock" data-v="stock" class="more">مخزون التغليف</a>
     <a href="#apps" data-v="apps" class="more">تحويلات التطبيقات</a>
     <a href="#accounting" data-v="accounting">المحاسبة</a>
@@ -1095,7 +1095,7 @@ function setStatus(msg, ok){ const el = $("#status"); el.textContent = msg; el.c
 /* ---------- state ---------- */
 const now = new Date();
 const S = { db:null, user:null, uid:null, canWrite:true, canEdit:true,
-  settings:{...DEF}, sales:new Map(), invoices:[], custody:[], recon:new Map(), apps:[], bankTx:[], editApp:null, isOwner:false, menuItems:[], itemSales:[], ingredients:[], recipes:new Map(), ingCounts:[], purchaseOrders:[], batches:[], waste:[], assets:[], raw:{ingredients:[],recipes:[],ingCounts:[],purchaseOrders:[],batches:[], waste:[],assets:[],bankTx:[],menuItems:[],itemSales:[],sales:[],invoices:[],custody:[],apps:[],recon:[],journal:[],suppliers:[],payments:[],staff:[],advances:[],payroll:[],stockItems:[],stockCounts:[]}, stockItems:[], stockCounts:[], journal:[], suppliers:[], payments:[], staff:[], advances:[], payroll:[], ver:0,
+  settings:{...DEF}, sales:new Map(), invoices:[], custody:[], recon:new Map(), apps:[], bankTx:[], editApp:null, isOwner:false, menuItems:[], itemSales:[], ingredients:[], recipes:new Map(), ingCounts:[], purchaseOrders:[], buyFlow:[], batches:[], waste:[], assets:[], raw:{buyFlow:[],ingredients:[],recipes:[],ingCounts:[],purchaseOrders:[],batches:[], waste:[],assets:[],bankTx:[],menuItems:[],itemSales:[],sales:[],invoices:[],custody:[],apps:[],recon:[],journal:[],suppliers:[],payments:[],staff:[],advances:[],payroll:[],stockItems:[],stockCounts:[]}, stockItems:[], stockCounts:[], journal:[], suppliers:[], payments:[], staff:[], advances:[], payroll:[], ver:0,
   loaded:new Set(), names:{}, y:now.getFullYear(), m:now.getMonth()+1,
   view:"dashboard", reconMode:"cash", editInv:null, editCus:null };
 try { const saved = JSON.parse(localStorage.getItem("aqeela-ui")||"{}"); if (saved.reconMode) S.reconMode = saved.reconMode; } catch(e) {}
@@ -1239,8 +1239,8 @@ async function write(fn, okMsg){
 }
 const stamp = () => ({ by: S.uid || "", updatedAt: new Date().toISOString() });
 const clean = o => Object.fromEntries(Object.entries(o).filter(([,v]) => v !== undefined));
-const KEY = {sales:"sales",invoices:"invoices",custody:"custody",appTransfers:"apps",recon:"recon",journal:"journal",suppliers:"suppliers",payments:"payments",staff:"staff",advances:"advances",payroll:"payroll",stockItems:"stockItems",stockCounts:"stockCounts",ingredients:"ingredients",recipes:"recipes",ingCounts:"ingCounts",purchaseOrders:"purchaseOrders",batches:"batches",waste:"waste",assets:"assets"};
-const COLL_LABEL = {sales:"مبيعات",invoices:"فاتورة",custody:"عهدة",appTransfers:"تحويل تطبيقات",recon:"مطابقة",journal:"قيد يومية",suppliers:"مورد",payments:"سداد مورد",staff:"موظف",advances:"سلفة",payroll:"مسير رواتب",stockItems:"صنف تغليف",stockCounts:"جرد تغليف",ingredients:"مكوّن",recipes:"وصفة",ingCounts:"جرد المكونات",purchaseOrders:"طلب شراء",batches:"دفعة تحضير",waste:"هدر",assets:"أصل ثابت"};
+const KEY = {sales:"sales",invoices:"invoices",custody:"custody",appTransfers:"apps",recon:"recon",journal:"journal",suppliers:"suppliers",payments:"payments",staff:"staff",advances:"advances",payroll:"payroll",stockItems:"stockItems",stockCounts:"stockCounts",ingredients:"ingredients",recipes:"recipes",ingCounts:"ingCounts",purchaseOrders:"purchaseOrders",buyFlow:"buyFlow",batches:"batches",waste:"waste",assets:"assets"};
+const COLL_LABEL = {sales:"مبيعات",invoices:"فاتورة",custody:"عهدة",appTransfers:"تحويل تطبيقات",recon:"مطابقة",journal:"قيد يومية",suppliers:"مورد",payments:"سداد مورد",staff:"موظف",advances:"سلفة",payroll:"مسير رواتب",stockItems:"صنف تغليف",stockCounts:"جرد تغليف",ingredients:"مكوّن",recipes:"وصفة",ingCounts:"جرد المكونات",purchaseOrders:"طلب شراء",buyFlow:"طلب شراء",batches:"دفعة تحضير",waste:"هدر",assets:"أصل ثابت"};
 const ACT = {create:["إضافة","ok"],edit:["تعديل","info"],delete:["حذف (أرشفة)","bad"],restore:["استعادة","ok"]};
 const strip = x => { if (!x) return {}; const {id, history, ...r} = x; return r; };
 const findRaw = (coll, id) => id ? S.raw[KEY[coll]].find(x => x.id === id) : null;
@@ -1249,14 +1249,14 @@ const findRaw = (coll, id) => id ? S.raw[KEY[coll]].find(x => x.id === id) : nul
    Every page can be granted; the daily guide is always open as her home page. The database rules read the same list, so a granted
    page's data opens to her account and a removed one closes. Owner-only controls inside pages (settings, journal edits, bank
    statement import, month locks, these permissions) stay with the owner. */
-const STAFF_PAGES = [["guide","دليل العمل اليومي"],["ops","التشغيل اليومي"],["buy","المشتريات"],["dashboard","لوحة التحكم"],["sales","المبيعات"],["invoices","الفواتير"],["prodcost","تكاليف الإنتاج"],["suppliers","الموردون"],
+const STAFF_PAGES = [["guide","دليل العمل اليومي"],["ops","التشغيل اليومي"],["flow","المشتريات"],["dashboard","لوحة التحكم"],["sales","المبيعات"],["invoices","الفواتير"],["prodcost","تكاليف الإنتاج"],["suppliers","الموردون"],
   ["custody","العهد"],["pos","مبيعات الكاشير"],["platforms","التطبيقات"],["payroll","الموارد البشرية والرواتب"],["daily","الملخص اليومي"],["menu","تكلفة الوجبات"],
   ["budget","الميزانية الشهرية"],["kitchen","الوصفات والمخزون"],["stock","مخزون التغليف"],["apps","تحويلات التطبيقات"],["recon","المطابقة اليومية"],["accounting","المحاسبة"],["reports","التقارير"],
   ["cfo","المدير المالي"],["history","السجل والرقابة"],["setup","الإعدادات"]];
 /* collections closed to the employee unless the page that uses them is granted */
 /* collections closed to an employee unless one of the pages that use them is granted (the rules hold the same lists).
    For a team member (الإعدادات ← الفريق) the bank lines are also page-bound; the original data-entry account keeps reading them. */
-const STAFF_COLL_PAGE = {recipes:["kitchen","ops"], ingCounts:["kitchen","ops"], purchaseOrders:["kitchen","ops","buy"], batches:["kitchen","ops"], waste:["kitchen","ops"], journal:["accounting"], assets:["accounting"], staff:["payroll"], advances:["payroll"], payroll:["payroll"], cfo:["cfo"], menuItems:["menu"], itemSales:["menu","kitchen","ops"]};
+const STAFF_COLL_PAGE = {recipes:["kitchen","ops"], ingCounts:["kitchen","ops"], purchaseOrders:["kitchen","ops","buy"], buyFlow:["flow"], batches:["kitchen","ops"], waste:["kitchen","ops"], journal:["accounting"], assets:["accounting"], staff:["payroll"], advances:["payroll"], payroll:["payroll"], cfo:["cfo"], menuItems:["menu"], itemSales:["menu","kitchen","ops"]};
 const STOCK_PAGES = ["stock","prodcost","dashboard","daily","guide","reports","cfo","budget","accounting"];
 const MEMBER_COLL_PAGE = {...STAFF_COLL_PAGE, bankTx:["recon","accounting","reports","dashboard","daily","guide"], stockItems:STOCK_PAGES, stockCounts:STOCK_PAGES};
 const collPages = coll => (S.legacy || typeof teamMe !== "function" || !teamMe() ? STAFF_COLL_PAGE : MEMBER_COLL_PAGE)[coll];
@@ -6214,9 +6214,6 @@ function gdSteps(){
     ...(S.isOwner ? [{k:"bk", t:"تنزيل نسخة احتياطية كاملة", go:"#setup", btn:"النسخ الاحتياطي",
       how:"من الإعدادات ← «تنزيل نسخة احتياطية كاملة»، ثم احفظ الملف في Google Drive أو أرسله لبريدك. ملف واحد فيه كل بيانات المحاسبة والكاشير.",
       st: bkAge() > 7 ? ["warn", S.settings.lastBackupAt ? `آخر نسخة قبل ${bkAge()} يوماً` : "لم تُنزَّل نسخة بعد"] : ["ok", `آخر نسخة ${dmy(S.settings.lastBackupAt.slice(0, 10))}`]}] : []),
-    ...(S.isOwner && typeof poOpen === "function" && (S.purchaseOrders || []).length ? [(() => { const w = S.purchaseOrders.filter(p => poOpen(p) && p.status === "pending" && !poOk(p));
-      return {k:"po", t:"اعتماد طلبات الشراء", go:"#kitchen", btn:"طلبات الشراء", pre:() => { S.ktTab = "po"; },
-        how:"الطلب فوق حد الشراء بدون اعتماد لا يُشترى قبل اعتمادك (دستور الحوكمة، المادة 13).", st: w.length ? ["warn", `${w.length} طلب بانتظار اعتمادك`] : ["ok", "لا طلبات بانتظار الاعتماد"]}; })()] : []),
     {k:"px", t:"مراجعة أسعار الشراء", go:"#suppliers", btn:"أسعار الشراء", pre:() => { S.supTab = "prices"; },
       how:"قارن آخر سعر بالمتوسط، وتأكد أنك تشتري من أرخص مورد لنفس الجودة.", st: px.length ? ["warn", `${px.length} صنف ارتفع سعره 10% أو أكثر`] : ["ok", "لا ارتفاعات ملحوظة"]},
     {k:"ap", t:"سداد الموردين الآجلين", go:"#suppliers", btn:"الموردون", pre:() => { S.supTab = "sup"; },
@@ -6291,7 +6288,7 @@ function gdDashChip(){
 
 /* ---------- FULL BACKUP & RESTORE (owner) ---------- */
 const bkAge = () => S.settings.lastBackupAt ? Math.floor((Date.now() - new Date(S.settings.lastBackupAt).getTime()) / 864e5) : 999;
-const BK_NAMES = {batches:"دفعات التحضير", waste:"الهدر", assets:"الأصول الثابتة", purchaseOrders:"طلبات الشراء", ingredients:"المكونات", recipes:"الوصفات", ingCounts:"جرد المكونات", settings:"الإعدادات", sales:"المبيعات", invoices:"الفواتير", custody:"العهد", appTransfers:"تحويلات التطبيقات", recon:"المطابقة اليومية", journal:"القيود اليدوية", suppliers:"الموردون", payments:"سداد الموردين", staff:"الموظفون", advances:"السلف", payroll:"مسيرات الرواتب", stockItems:"أصناف المخزون", stockCounts:"جرد المخزون", cfo:"المدير المالي", bankTx:"كشف البنك", menuItems:"تكلفة الوجبات", itemSales:"تقارير الأصناف", attachments:"الصور والمرفقات", platforms:"التطبيقات والعقود", users:"المستخدمون", posDays:"ملخصات أيام الكاشير", orders:"طلبات الكاشير", shifts:"ورديات الكاشير", menu:"منيو الكاشير", config:"إعدادات الكاشير"};
+const BK_NAMES = {batches:"دفعات التحضير", waste:"الهدر", assets:"الأصول الثابتة", purchaseOrders:"طلبات الشراء (القديمة)", buyFlow:"طلبات الشراء", ingredients:"المكونات", recipes:"الوصفات", ingCounts:"جرد المكونات", settings:"الإعدادات", sales:"المبيعات", invoices:"الفواتير", custody:"العهد", appTransfers:"تحويلات التطبيقات", recon:"المطابقة اليومية", journal:"القيود اليدوية", suppliers:"الموردون", payments:"سداد الموردين", staff:"الموظفون", advances:"السلف", payroll:"مسيرات الرواتب", stockItems:"أصناف المخزون", stockCounts:"جرد المخزون", cfo:"المدير المالي", bankTx:"كشف البنك", menuItems:"تكلفة الوجبات", itemSales:"تقارير الأصناف", attachments:"الصور والمرفقات", platforms:"التطبيقات والعقود", users:"المستخدمون", posDays:"ملخصات أيام الكاشير", orders:"طلبات الكاشير", shifts:"ورديات الكاشير", menu:"منيو الكاشير", config:"إعدادات الكاشير"};
 function bindBackup(){
   const B = window.__accFb && window.__accFb.backup, dlb = $("#bk_dl"); if (!B || !dlb) return;
   const st = h => { S.bkMsg = h; const e = $("#bk_st"); if (e) e.innerHTML = h; };
@@ -7176,13 +7173,17 @@ async function connect(){
   applyBrand();
   db.doc("settings/main").onSnapshot(s => { S.settings = s.exists ? {...DEF, ...s.data()} : {...DEF};
     S.settings.employees = Array.isArray(S.settings.employees) ? S.settings.employees : []; S.settings.categories = Array.isArray(S.settings.categories) ? S.settings.categories : DEF.categories; pgSync(); applyBrand(); S.settings.productionCategories = Array.isArray(S.settings.productionCategories) ? S.settings.productionCategories : [];
+    if (S.flowOnly0 && !s.metadata.fromCache && !flowOnly() && teamMe()){ location.reload(); return; }   /* the owner granted more pages: load their data */
     if (isStaff()){ const was = S.view; applyRole(); staffFeeds(); if (S.view !== was) render(); }
     loadedOne("settings", s.metadata.fromCache); changed("settings"); }, fail("settings"));
+  S.flowOnly0 = typeof flowOnly === "function" && flowOnly();
   const live = S.liveSubs = new Map(), plan = S.subPlan = new Map();
   const open = (coll, key, apply) => db.collection(coll).onSnapshot(q => { const all = q.docs.map(d => ({id:d.id, ...d.data()})); S.raw[key] = all; apply(all.filter(x => !x.deleted)); loadedOne(key, q.metadata.fromCache); changed(); }, fail(key));
   /* the employee's page-bound collections open when the page is granted and close when it is removed (see staffFeeds) */
   const sub = (coll, key, apply) => { plan.set(coll, [key, apply]);
     if (isStaff() && STAFF_HIDDEN.includes(coll) && !collWanted(coll)){ S.loaded.add(key); return null; }
+    /* an account with the purchasing page alone (flow.js) loads only what that page needs */
+    if (S.flowOnly0 && !FLOW_COLLS.includes(coll)){ S.loaded.add(key); return null; }
     const u = open(coll, key, apply); live.set(coll, u); return u; };
   S.openSub = open;
   sub("sales","sales", a => S.sales = new Map(a.map(x => [x.id, x])));
@@ -7206,6 +7207,7 @@ async function connect(){
   sub("recipes","recipes", a => S.recipes = new Map(a.map(x => [x.id, x])));
   sub("ingCounts","ingCounts", a => S.ingCounts = a);
   sub("purchaseOrders","purchaseOrders", a => S.purchaseOrders = a);
+  sub("buyFlow","buyFlow", a => { S.buyFlow = a; S.buyFlowReady = true; if (typeof flBadge === "function") flBadge(); });
   sub("batches","batches", a => S.batches = a);
   sub("waste","waste", a => S.waste = a);
   sub("assets","assets", a => S.assets = a);
@@ -7257,12 +7259,13 @@ async function fixAttFlags(){
 if (window.__accHost) window.__accStart = connect; else connect();
 </script>
 <script src="apps.js?v=18"></script>
-<script src="kitchen.js?v=10"></script>
+<script src="kitchen.js?v=11"></script>
 <script src="purchase.js?v=6"></script>
 <script src="cashfc.js?v=9"></script>
 <script src="audit.js?v=5"></script>
 <script src="assets.js?v=2"></script>
-<script src="team.js?v=3"></script>
+<script src="team.js?v=4"></script>
+<script src="flow.js?v=1"></script>
 <script src="hr.js?v=2"></script>
 <script src="hr2.js?v=2"></script>
 <script src="account.js?v=3"></script>

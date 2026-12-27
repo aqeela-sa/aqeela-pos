@@ -18,7 +18,7 @@
     apps:'<path d="M7 4 3 8l4 4"/><path d="M3 8h13"/><path d="m17 12 4 4-4 4"/><path d="M21 16H8"/>',
     kitchen:'<path d="M6 13.9A4 4 0 0 1 7 6a5 5 0 0 1 10 0 4 4 0 0 1 1 7.9V20H6z"/><path d="M6 17h12"/>',
     ops:'<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 3v3h6V3M9 11h6M9 15h4"/>',
-    buy:'<path d="M6 7h12l-1 13H7z"/><path d="M9 7a3 3 0 0 1 6 0"/>',
+    flow:'<path d="M6 7h12l-1 13H7z"/><path d="M9 7a3 3 0 0 1 6 0"/>',
     suppliers:'<path d="M3 7h11v10H3zM14 10h4l3 3v4h-7"/><circle cx="7" cy="18" r="2"/><circle cx="17" cy="18" r="2"/>',
     stock:'<path d="m12 3 8 4.5v9L12 21l-8-4.5v-9z"/><path d="M12 12 20 7.5M12 12v9M12 12 4 7.5"/>',
     prodcost:'<path d="M21 12A9 9 0 1 1 12 3v9z"/><path d="M15 3.5A9 9 0 0 1 20.5 9H15z"/>',
@@ -41,7 +41,7 @@
   const GROUPS = [
     ["الرئيسية", ["dashboard", "guide", "daily"]],
     ["العمل اليومي", ["sales", "invoices", "recon", "custody", "pos", "platforms", "apps"]],
-    ["المطبخ والمشتريات", ["kitchen", "ops", "buy", "suppliers", "stock"]],
+    ["المطبخ والمشتريات", ["flow", "kitchen", "ops", "suppliers", "stock"]],
     ["التكاليف والتحليل", ["prodcost", "menu", "budget", "reports", "cfo"]],
     ["الإدارة", ["accounting", "payroll", "history", "setup"]]
   ];
@@ -80,7 +80,7 @@
     document.body.insertBefore(nav, main); document.body.insertBefore(top, main); document.body.append(scrim, bot, k);
 
     /* «+ إضافة»: the everyday entries one tap away, each opens its page with the form ready */
-    const NEW = [["invoices", "فاتورة جديدة", "#i_date"], ["sales", "مبيعات يوم", "#s_date"], ["custody", "حركة عهدة", "#c_date"], ["recon", "جرد الخزنة والبنك", ""], ["buy", "طلب شراء", ""]];
+    const NEW = [["invoices", "فاتورة جديدة", "#i_date"], ["sales", "مبيعات يوم", "#s_date"], ["custody", "حركة عهدة", "#c_date"], ["recon", "جرد الخزنة والبنك", ""], ["flow", "طلب شراء", ""]];
     const pop = document.getElementById("px_pop"), nb = document.getElementById("px_new");
     const popClose = () => { pop.hidden = true; nb.setAttribute("aria-expanded", "false"); };
     nb.onclick = e => { e.stopPropagation(); if (!pop.hidden) return popClose();
@@ -175,6 +175,7 @@
         `<button type="button" class="${vs.includes(cur) ? "" : "on"}" id="px_more">${icon("more")}<span>المزيد</span></button>`;
       bot.style.gridTemplateColumns = `repeat(${vs.length + 1},1fr)`;
       document.getElementById("px_more").onclick = () => document.getElementById("px_menu").click(); }
+    if (typeof flBadge === "function") flBadge();
     const w = who(); const n = document.getElementById("px_name"), r = document.getElementById("px_role"), av = document.getElementById("px_av");
     const pm = document.getElementById("px_me"); if (pm) pm.classList.toggle("on", cur === "account");
     if (n) n.textContent = w.nm; if (r) r.textContent = w.role; if (av) av.textContent = (w.nm || "A").trim().charAt(0) || "A";
