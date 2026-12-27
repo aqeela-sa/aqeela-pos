@@ -70,6 +70,8 @@ function flBadge(){
   flBackup();
   const r = flRole(), T = flTodo(r), c = T.length, key = p => p.id + "|" + p.stage + "|" + (p.recv ? 1 : 0);
   document.querySelectorAll('[data-pv="flow"], #pxbot a[href="#flow"], #tabs a[data-v="flow"]').forEach(a => { let b = a.querySelector(".fl-dot"); if (!c){ if (b) b.remove(); return; } if (!b){ b = document.createElement("b"); b.className = "fl-dot num"; a.appendChild(b); } if (b.textContent !== String(c)) b.textContent = c; });
+  /* the owner's five screens: each tab carries its own number, moving as the request moves */
+  document.querySelectorAll("[data-fltab]").forEach(t => { const k = flTodo(t.dataset.fltab).length; let b = t.querySelector(".fl-dot"); if (!k){ if (b) b.remove(); return; } if (!b){ b = document.createElement("b"); b.className = "fl-dot num"; t.append(" ", b); } if (b.textContent !== String(k)) b.textContent = k; });
   try { if (r !== "owner" && r !== "watch" && navigator.setAppBadge) (c ? navigator.setAppBadge(c) : navigator.clearAppBadge()).catch(() => {}); } catch(e){}
   if (!S.buyFlowReady) return;
   const now = new Set(T.map(key)), fresh = flSeen ? [...now].filter(k => !flSeen.has(k)) : [];
