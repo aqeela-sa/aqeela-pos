@@ -430,3 +430,9 @@
 .fl .fl-chips{display:flex;flex-wrap:wrap;gap:8px}.fl .fl-chips button{padding:0 14px}
 .fl .fl-g.fl-g2{grid-template-columns:1fr 1fr}
 .fl .fl-r .fl-st input.fl-n{width:120px}
+/* the main button stays at the bottom of the screen while its list is scrolled, and rests in its place at the end */
+.fl .fl-stick{position:sticky;bottom:0;z-index:5;background:var(--card);margin:0 -16px -16px;padding:10px 16px calc(12px + env(safe-area-inset-bottom));border-top:1px solid var(--line);border-radius:0 0 14px 14px;box-shadow:0 -6px 16px rgba(0,0,0,.06)}
+.fl .fl-stick.off{position:static;box-shadow:none}
+.fl .fl-sel{font-size:14px;line-height:1.5;color:var(--muted);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}.fl .fl-sel b{color:var(--ink)}.fl .fl-sel:empty{display:none}
+@media (max-width:1023px){html:not([data-flow="only"]) .fl .fl-stick:not(.off){bottom:calc(62px + env(safe-area-inset-bottom))}}
+[data-flow="only"] #toast{bottom:calc(130px + env(safe-area-inset-bottom))!important}
