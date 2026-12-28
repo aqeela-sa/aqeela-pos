@@ -23,7 +23,17 @@ window.accUser = (() => {
     const l = document.querySelector('label[for="acc_em"]'); if (l) l.textContent = "اسم المستخدم أو البريد";
     let last = ""; try { last = sessionStorage.getItem(WHO) || localStorage.getItem(WHO) || ""; } catch(e){}
     if (U.isUser(i.value) || !i.value) i.value = last; };
-  new MutationObserver(dress).observe(document.documentElement, {childList:true, subtree:true}); dress();
+  /* the eye in the password box: shows what was typed, hides it again; hidden each time the screen opens and before it is sent */
+  const EYE = '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>';
+  const eye = () => { const p = document.getElementById("acc_pw"); if (!p || p.dataset.eye) return; p.dataset.eye = "1";
+    const w = document.createElement("div"), b = document.createElement("button"); w.style.cssText = "position:relative;display:block;width:100%"; p.parentNode.insertBefore(w, p); w.appendChild(p); w.appendChild(b);
+    p.style.width = "100%"; p.style.boxSizing = "border-box"; p.style.paddingRight = "52px";
+    b.type = "button"; b.id = "acc_eye"; b.style.cssText = "position:absolute;right:2px;top:0;bottom:0;margin:auto 0;width:46px;height:44px;min-width:0;padding:0;border:0;background:none;box-shadow:none;color:#5F6166;cursor:pointer;display:grid;place-items:center";
+    const set = on => { p.type = on ? "text" : "password"; b.setAttribute("aria-pressed", on); b.title = on ? "إخفاء كلمة المرور" : "إظهار كلمة المرور"; b.setAttribute("aria-label", b.title);
+      b.innerHTML = `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${EYE}${on ? '<path d="M4 4l16 16"/>' : ""}</svg>`; };
+    set(false); b.onclick = () => { set(p.type === "password"); p.focus(); };
+    p.form && p.form.addEventListener("submit", () => set(false), true); };
+  new MutationObserver(() => { dress(); eye(); }).observe(document.documentElement, {childList:true, subtree:true}); dress(); eye();
   document.addEventListener("submit", async e => { const f = e.target; if (!f || f.id !== "acc_lg_f") return;
     if (pass){ pass = false; return; }
     const i = document.getElementById("acc_em"), p = document.getElementById("acc_pw"), v = i.value.trim(); if (!v || v.includes("@")) return;
