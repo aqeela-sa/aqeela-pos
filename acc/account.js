@@ -47,7 +47,7 @@
       : st === "new" ? `<span style="color:var(--red,#C1121F);font-weight:600">يتوفر تحديث أحدث — اضغط «تحديث البرنامج»</span>`
       : st === "offline" ? "لا يوجد اتصال بالإنترنت للتحقق" : "تعذّر التحقق الآن، حاول لاحقاً"; }
   function viewAccount(){
-    const u = FB(), me = (u && u.meta && u.meta()) || {}, p = prof(), em = (u && u.email && u.email()) || "", mem = member();
+    const u = FB(), me = (u && u.meta && u.meta()) || {}, p = prof(), em0 = (u && u.email && u.email()) || "", mem = member(), un = accUser.isUser(em0), em = un ? (teamMe() || {}).user || "" : em0;
     const dev = u && u.device ? u.device() : "", devs = Object.entries(p.devices || {}).sort((a, b) => (b[1].last || "").localeCompare(a[1].last || ""));
     const nm = myName(), ini = (nm || "A").trim().charAt(0) || "A";
     return `<div class="bar"><h2>حسابي</h2><div class="actions"><button class="btn ghost" type="button" id="ac_out">تسجيل الخروج</button></div></div>
@@ -60,9 +60,9 @@
         <div class="f"><label for="ac_nm">الاسم الظاهر</label><input id="ac_nm" maxlength="40" value="${esc(nm)}" ${mem ? "disabled" : ""} required></div>
         <div class="f"><label for="ac_tt">المسمى</label><input id="ac_tt" maxlength="40" value="${esc(p.title || (S.canEdit ? "المالك والمدير العام" : ""))}"></div>
         <div class="f"><label for="ac_ph">رقم الجوال</label><input id="ac_ph" type="tel" dir="ltr" inputmode="tel" maxlength="20" placeholder="05xxxxxxxx" value="${esc(p.phone || "")}"></div>
-        <div class="f"><label for="ac_em">البريد الإلكتروني (اسم الدخول)</label><input id="ac_em" dir="ltr" value="${esc(em)}" readonly></div>
+        <div class="f"><label for="ac_em">${un ? "اسم المستخدم" : "البريد الإلكتروني (اسم الدخول)"}</label><input id="ac_em" dir="ltr" value="${esc(em)}" readonly></div>
       </div>
-      <p class="small muted" style="margin:10px 0 0">${mem ? "اسمك يعدّله المالك من الإعدادات ← الفريق." : "الاسم الظاهر يظهر في القائمة الجانبية وبجانب كل سجل تُدخله، القديم والجديد."} البريد هو اسم الدخول ومرتبط بالصلاحيات، فلا يتغير من هنا.</p>
+      <p class="small muted" style="margin:10px 0 0">${mem ? "اسمك يعدّله المالك من الإعدادات ← الفريق." : "الاسم الظاهر يظهر في القائمة الجانبية وبجانب كل سجل تُدخله، القديم والجديد."} ${un ? "إذا نسيت كلمة المرور فاطلب من المالك كلمة جديدة." : "البريد هو اسم الدخول ومرتبط بالصلاحيات، فلا يتغير من هنا."}</p>
       <div class="actions"><button class="btn" type="submit" id="ac_ps">حفظ البيانات</button></div></form>
 
     <form class="card entry" id="ac_pw" autocomplete="on" novalidate><h3>تغيير كلمة المرور</h3>
@@ -125,6 +125,7 @@
       if (res.relogin){ say("تغيّرت كلمة المرور. سجّل الدخول بكلمة المرور الجديدة.", true); setTimeout(() => u.signOut(), 2500); return; }
       toast("تغيّرت كلمة المرور"); render();
       setTimeout(() => { const m = $("#ac_msg"); if (m) m.innerHTML = `<div class="note" style="margin-top:10px">✓ تغيّرت كلمة المرور. استخدم الجديدة في المرة القادمة على كل الأجهزة.</div>`; }, 50); };
+    if (u.email && accUser.isUser(u.email())) $("#ac_rs").hidden = true;   /* a username has no mailbox: the owner sets a new password */
     $("#ac_rs").onclick = async () => { const em = u.email ? u.email() : "";
       if (!confirm("نرسل رابط تعيين كلمة مرور جديدة إلى " + em + "؟")) return;
       const b = $("#ac_rs"); b.disabled = true; const res = await u.sendReset(); b.disabled = false;

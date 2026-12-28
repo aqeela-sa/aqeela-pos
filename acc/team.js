@@ -53,9 +53,9 @@ function teamCard(){
   const T = Object.entries(teamAll()).sort((a, b) => (a[1].name || "").localeCompare(b[1].name || ""));   // [key, member]
   return `<div class="card" id="tm_card"><div class="actions" style="justify-content:space-between"><h3 style="margin:0">الفريق والحسابات</h3><button class="btn" type="button" id="tm_add">+ إضافة عضو</button></div>
     <p class="small muted" style="margin:6px 0 12px">لكل موظف حساب دخول باسمه على رابط البرنامج نفسه، ويفتح على صفحة دوره بما يخصه فقط. الصفحات غير المسموحة مغلقة في قاعدة البيانات نفسها، لا على الشاشة فقط. يسري أي تغيير فوراً بعد الحفظ.</p>
-    <div class="tw"><table><thead><tr><th>الاسم</th><th>البريد</th><th>الدور</th><th>الصفحات</th><th>العهدة باسم</th><th>الحالة</th></tr></thead><tbody>
+    <div class="tw"><table><thead><tr><th>الاسم</th><th>اسم الدخول</th><th>الدور</th><th>الصفحات</th><th>العهدة باسم</th><th>الحالة</th></tr></thead><tbody>
     <tr><td><b>حساب الإدخال الأساسي</b></td><td class="small muted" dir="ltr">—</td><td>محاسب / مدخل بيانات</td><td class="small muted" colspan="3">صلاحياته من بطاقة «صلاحيات الموظفين» أدناه</td></tr>
-    ${T.map(([k, m]) => `<tr class="click" data-tm="${esc(k)}"><td><b>${esc(m.name || "—")}</b></td><td class="small" dir="ltr">${esc(m.email || k)}</td><td>${esc((TEAM_ROLES[m.role] || {}).l || m.role)}</td>
+    ${T.map(([k, m]) => `<tr class="click" data-tm="${esc(k)}"><td><b>${esc(m.name || "—")}</b></td><td class="small" dir="auto">${esc(m.user || m.email || k)}</td><td>${esc((TEAM_ROLES[m.role] || {}).l || m.role)}</td>
       <td class="small">${m.role === "partner" ? "كل الصفحات (اطلاع)" : memberViews(m).map(k => (STAFF_PAGES.find(p => p[0] === k) || [k, k])[1]).join("، ")}</td><td>${esc(m.emp || "—")}</td>
       <td>${m.off ? `<span class="pill bad">موقوف</span>` : `<span class="pill ok">فعّال</span>`}</td></tr>`).join("")}</tbody></table></div>
     ${T.length ? "" : `<p class="small muted" style="margin:8px 0 0">ابدأ بمدير التشغيل (الشيف) ومسؤول المشتريات. الشريك اختياري: إذا أضفته صار اعتماد الطلبات الكبيرة بتوقيعين.</p>`}</div>`;
@@ -66,51 +66,81 @@ function bindTeamCard(){
 }
 const teamPw = () => { const a = "abcdefghjkmnpqrstuvwxyz", d = "23456789", r = k => k[Math.floor(Math.random() * k.length)];
   return r("ABCDEFGHJKLMNPQRSTUVWXYZ") + Array.from({length:5}, () => r(a)).join("") + r(d) + r(d); };
+/* eight digits, easy to type on a phone, from the browser's secure source; the owner may write another */
+const teamPin = () => [...crypto.getRandomValues(new Uint32Array(8))].map(x => x % 10).join("");
+/* a login account under a username: the first free version of its inner address, from version k on */
+async function teamMake(user, pw, k){
+  for (let v = k; v <= accUser.MAX; v++){ const mail = accUser.mail(user, v), r = await window.__accFb.login.create(mail, pw); if (r.ok) return {...r, mail}; if (r.code !== "EMAIL_EXISTS") return {...r, mail}; }
+  return {ok:false, code:"USED_UP"};
+}
+const teamMsg = (name, role, user, pw) => `السلام عليكم ${name}،\nتم إنشاء حسابك في برنامج ${S.settings.brandName || "شاورما العقيلة"} (${(TEAM_ROLES[role] || {}).l || ""}).\nالرابط: ${ACC_URL}\n${user.includes("@") ? "البريد" : "اسم المستخدم"}: ${user}\nكلمة المرور: ${pw}\nاحفظ الرابط على الشاشة الرئيسية لجوالك.`;
 function teamOpen(key){
-  const x = key ? teamAll()[key] : null, em = x ? x.email || key : "", role0 = x ? x.role : "ops", pw = teamPw();
+  const x = key ? teamAll()[key] : null, em = x ? x.email || key : "", un = !!(x && accUser.isUser(em)), role0 = x ? x.role : "branch", pw = teamPin();
   const emps = [...new Set([...(S.settings.employees || []), ...custodyBalances().map(c => c.name)])].filter(Boolean);
   $("#sheet").innerHTML = `<form class="entry" id="ftm"><h3 style="margin:0">${x ? "تعديل عضو" : "عضو جديد في الفريق"}</h3>
     <div class="grid g2"><div class="f"><label for="tm_n">الاسم</label><input id="tm_n" required value="${esc(x ? x.name || "" : "")}" placeholder="مثل: الشيف محمد"></div>
-      <div class="f"><label for="tm_e">البريد الإلكتروني (للدخول)</label><input id="tm_e" type="email" dir="ltr" required ${x ? "readonly" : ""} value="${esc(em || "")}" placeholder="name@example.com"></div>
+      <div class="f"><label for="tm_e">اسم المستخدم (للدخول)</label><input id="tm_e" type="text" dir="auto" autocapitalize="none" autocomplete="off" maxlength="60" required ${x ? "readonly" : ""} value="${esc(un ? x.user || "" : em || "")}" placeholder="مثل: جنيد">${x ? "" : `<span class="small muted">اسم بسيط بالعربي أو الإنجليزي، دون بريد</span>`}</div>
       <div class="f"><label for="tm_r">الدور</label><select id="tm_r">${Object.entries(TEAM_ROLES).map(([k, r]) => `<option value="${k}" ${k === role0 ? "selected" : ""}>${r.l}</option>`).join("")}</select></div>
       <div class="f"><label for="tm_c">العهدة باسم <span class="muted" style="font-weight:400">(للمشتري)</span></label><input id="tm_c" list="tm_emps" value="${esc(x ? x.emp || "" : "")}" placeholder="اسمه في صفحة العهد"><datalist id="tm_emps">${emps.map(e => `<option value="${esc(e)}">`).join("")}</datalist></div></div>
     <p class="small muted" id="tm_rd" style="margin:0"></p>
     <div id="tm_vw"></div>
     ${x ? `<label class="tag" for="tm_off"><input type="checkbox" id="tm_off" ${x.off ? "checked" : ""}> إيقاف الحساب مؤقتاً</label>`
-      : `<div class="sp-box"><div class="sp-head"><b>حساب الدخول</b><span class="small muted">يُنشأ الآن بكلمة مرور مؤقتة ترسلها له، ويغيّرها من رابط «نسيت كلمة المرور» إن شاء</span></div>
-        <div class="grid g2"><div class="f"><label for="tm_p">كلمة المرور المؤقتة</label><input id="tm_p" dir="ltr" value="${pw}" minlength="6" required></div>
+      : `<div class="sp-box"><div class="sp-head"><b>حساب الدخول</b><span class="small muted">كلمة مرور سهلة تعطيها له، ويمكنك كتابة غيرها. يكتبها مرة واحدة ويبقى حسابه مفتوحاً على جواله</span></div>
+        <div class="grid g2"><div class="f"><label for="tm_p">كلمة المرور</label><input id="tm_p" dir="ltr" value="${pw}" minlength="6" required></div>
         <div class="f"><label class="tag" for="tm_mk" style="margin-top:22px"><input type="checkbox" id="tm_mk" checked> إنشاء حساب الدخول الآن</label></div></div></div>`}
     <div id="tm_out"></div>
     <div class="actions"><button class="btn" type="submit" id="tm_save">${x ? "حفظ" : "إضافة"}</button><button class="btn ghost" type="button" id="tm_x">إغلاق</button>
-      ${x ? `<button class="btn ghost sm" type="button" id="tm_rs">إرسال رابط تعيين كلمة مرور لبريده</button><button class="btn danger sm" type="button" id="tm_del">حذف من الفريق</button>` : ""}</div></form>`;
+      ${x ? `${un ? `<button class="btn ghost sm" type="button" id="tm_np">كلمة مرور جديدة</button>` : `<button class="btn ghost sm" type="button" id="tm_rs">إرسال رابط تعيين كلمة مرور لبريده</button>`}<button class="btn danger sm" type="button" id="tm_del">حذف من الفريق</button>` : ""}</div></form>`;
   $("#modal").classList.add("open"); $("#tm_x").onclick = closeModal;
   let views = new Set(x ? memberViews(x) : TEAM_ROLES[role0].views);
   const draw = () => { const r = $("#tm_r").value; $("#tm_rd").textContent = TEAM_ROLES[r].d;
     $("#tm_vw").innerHTML = r === "partner" ? `<p class="small" style="margin:0">الشريك يرى كل الصفحات للاطلاع، ولا يعدّل شيئاً.</p>`
-      : `<p class="small" style="margin:0 0 6px;font-weight:700">الصفحات المسموحة</p><div class="actions" style="flex-wrap:wrap">${STAFF_PAGES.filter(p => p[0] !== "setup").map(([k, l]) => `<label class="tag" for="tmv_${k}"><input type="checkbox" id="tmv_${k}" data-tmv="${k}" ${views.has(k) ? "checked" : ""} ${k === TEAM_ROLES[r].home ? "disabled" : ""}> ${l}</label>`).join("")}</div>`;
+      : `<details ${TEAM_ROLES[r].home === "flow" && views.size <= 1 ? "" : "open"}><summary class="small" style="font-weight:700;cursor:pointer;margin:0 0 6px">الصفحات المسموحة${TEAM_ROLES[r].home === "flow" ? " (المشتريات فقط)" : ""}</summary><div class="actions" style="flex-wrap:wrap">${STAFF_PAGES.filter(p => p[0] !== "setup").map(([k, l]) => `<label class="tag" for="tmv_${k}"><input type="checkbox" id="tmv_${k}" data-tmv="${k}" ${views.has(k) ? "checked" : ""} ${k === TEAM_ROLES[r].home ? "disabled" : ""}> ${l}</label>`).join("")}</div></details>`;
     document.querySelectorAll("[data-tmv]").forEach(c => c.onchange = () => { c.checked ? views.add(c.dataset.tmv) : views.delete(c.dataset.tmv); }); };
   $("#tm_r").onchange = () => { views = new Set(TEAM_ROLES[$("#tm_r").value].views || []); draw(); }; draw();
   const saveTeam = async T => { const base = {...S.settings}; delete base.id; const ok = await write(() => setSettingsDoc({...base, team:T, ...stamp()}), ""); if (ok) S.settings.team = T; return ok; };
   if ($("#tm_del")) armDelete($("#tm_del"), async () => { const T = {...teamAll()}; delete T[key]; if (await saveTeam(T)){ toast("حُذف من الفريق، وأُغلق دخوله للبرنامج"); closeModal(); render(); } }, "اضغط مرة أخرى للحذف");
   if ($("#tm_rs")) $("#tm_rs").onclick = async () => { const r = await window.__accFb.login.reset(em);
     toast(r.ok ? "أُرسل رابط تعيين كلمة المرور إلى بريده" : "تعذّر الإرسال: " + r.code); };
+  /* the username follows the name typed (its first word) until the owner writes another */
+  if (!x){ let own = false; $("#tm_e").oninput = () => { own = true; }; $("#tm_n").oninput = () => { if (!own) $("#tm_e").value = normName($("#tm_n").value).split(" ")[0]; }; }
+  /* a forgotten password of a username: a new inner address with the new password; the entry moves to it, so the old one opens nothing */
+  if ($("#tm_np")) $("#tm_np").onclick = () => {
+    $("#sheet").innerHTML = `<form class="entry" id="fnp"><h3 style="margin:0">كلمة مرور جديدة · ${esc(x.name || "")}</h3><p class="small muted" style="margin:0">تتوقف كلمة المرور القديمة فوراً، ويدخل باسم المستخدم نفسه «${esc(x.user || "")}» وكلمة المرور الجديدة.</p>
+      <div class="f"><label for="np_p">كلمة المرور الجديدة</label><input id="np_p" dir="ltr" autocomplete="off" minlength="6" required value="${teamPin()}"></div><div id="np_o"></div>
+      <div class="actions"><button class="btn" type="submit" id="np_s">حفظ</button><button class="btn ghost" type="button" id="np_x">إغلاق</button></div></form>`;
+    $("#np_x").onclick = () => { closeModal(); render(); };
+    $("#fnp").onsubmit = async e => { e.preventDefault(); const p = $("#np_p").value; if (p.length < 6){ toast("كلمة المرور 6 أحرف أو أرقام على الأقل"); return; }
+      $("#np_s").disabled = true; const m = await teamMake(x.user, p, accUser.verOf(em) + 1);
+      if (!m.ok){ $("#np_s").disabled = false; toast(m.code === "USED_UP" ? "تغيّرت كلمة مرور هذا الاسم مرات كثيرة. احذف العضو وأضفه باسم مستخدم جديد." : "تعذّر الحفظ. أعد المحاولة."); return; }
+      const T = {...teamAll()}; delete T[key]; T[teamKey(m.mail)] = {...x, email:m.mail};
+      if (!(await saveTeam(T))){ $("#np_s").disabled = false; return; }
+      const msg = teamMsg(x.name, x.role, x.user, p); $("#np_s").hidden = true; toast("تغيّرت كلمة المرور");
+      $("#np_o").innerHTML = `<textarea readonly rows="6" style="width:100%">${esc(msg)}</textarea><div class="actions"><button class="btn" type="button" id="np_c">نسخ الرسالة</button></div>`;
+      $("#np_c").onclick = async () => { try { await navigator.clipboard.writeText(msg); toast("نُسخت الرسالة"); } catch(z){ toast("لم يُنسخ النص"); } }; }; };
   $("#ftm").onsubmit = async e => { e.preventDefault();
-    const mail = $("#tm_e").value.trim().toLowerCase(), r = $("#tm_r").value, name = normName($("#tm_n").value);
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(mail)){ toast("البريد غير صحيح"); return; }
+    const typed = normName($("#tm_e").value), byName = !x && !typed.includes("@"), r = $("#tm_r").value, name = normName($("#tm_n").value);
+    if (byName && !accUser.ok(typed)){ toast("اسم المستخدم 3 أحرف أو أرقام على الأقل، دون رموز"); return; }
+    if (byName && Object.values(teamAll()).some(m => m.user && accUser.norm(m.user) === accUser.norm(typed))){ toast("اسم المستخدم موجود لعضو آخر"); return; }
+    let mail = x ? em : byName ? accUser.mail(typed, 1) : typed.toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(mail)){ toast("اسم الدخول غير صحيح"); return; }
     if (!x && (teamAll()[teamKey(mail)] || (window.__accFb && window.__accFb.reserved(mail)))){ toast("هذا البريد مستخدم لحساب آخر في البرنامج"); return; }
-    const home = TEAM_ROLES[r].home, entry = {email:mail, name, role:r, views: r === "partner" ? [] : [home, ...[...views].filter(k => k !== home)], emp:normName($("#tm_c").value), off: x ? $("#tm_off").checked : false, addedAt: x ? x.addedAt || "" : new Date().toISOString()};
+    const home = TEAM_ROLES[r].home, entry = {email:mail, name, role:r, views: r === "partner" ? [] : [home, ...[...views].filter(k => k !== home)], emp:normName($("#tm_c").value), off: x ? $("#tm_off").checked : false, ...(x ? (x.user ? {user:x.user} : {}) : byName ? {user:typed} : {}), addedAt: x ? x.addedAt || "" : new Date().toISOString()};
     $("#tm_save").disabled = true;
     let made = null;
     if (!x && $("#tm_mk").checked){ const pw = $("#tm_p").value; if (pw.length < 6){ toast("كلمة المرور 6 أحرف على الأقل"); $("#tm_save").disabled = false; return; }
-      made = await window.__accFb.login.create(mail, pw); made.pw = pw; }
+      made = byName ? await teamMake(typed, pw, 1) : await window.__accFb.login.create(mail, pw); made.pw = pw;
+      if (byName && (made.ok || made.mail)) mail = entry.email = made.mail;
+      if (byName && !made.ok && !/ADMIN_ONLY|OPERATION_NOT_ALLOWED/.test(made.code)){ toast(made.code === "USED_UP" ? "اسم المستخدم استُخدم من قبل. اختر اسماً آخر." : made.code === "NETWORK" ? "لا يوجد اتصال. لم يُضف العضو." : "تعذّر إنشاء حساب الدخول. لم يُضف العضو."); $("#tm_save").disabled = false; return; } }
+    else if (byName){ toast("اترك «إنشاء حساب الدخول الآن» مفعّلاً"); $("#tm_save").disabled = false; return; }
     if (!(await saveTeam({...teamAll(), [x ? key : teamKey(mail)]: entry}))){ $("#tm_save").disabled = false; return; }
     toast(x ? "تم الحفظ" : "أُضيف إلى الفريق");
     if (x){ closeModal(); render(); return; }
-    const msg = `السلام عليكم ${name}،\nتم إنشاء حسابك في برنامج ${S.settings.brandName || "شاورما العقيلة"} (${TEAM_ROLES[r].l}).\nالرابط: ${ACC_URL}\nالبريد: ${mail}\nكلمة المرور: ${made ? made.pw : "(كلمة مرور حسابك الحالية)"}\nاحفظ الرابط على الشاشة الرئيسية لجوالك.`;
+    const msg = teamMsg(name, r, byName ? typed : mail, made ? made.pw : "(كلمة مرور حسابك الحالية)");
     const state = !made ? `<div class="note">أُضيف إلى الفريق دون إنشاء حساب دخول. أنشئه من Firebase ← Authentication ← Users ← Add user بنفس البريد.</div>`
       : made.ok ? `<div class="note ok">أُنشئ حساب الدخول. أرسل له هذه الرسالة:</div>`
       : made.code === "EMAIL_EXISTS" ? `<div class="note">البريد له حساب دخول من قبل، فيدخل بكلمة مروره الحالية (أو أرسل له رابط تعيين كلمة مرور من «تعديل»).</div>`
-      : /ADMIN_ONLY|OPERATION_NOT_ALLOWED/.test(made.code) ? `<div class="note warn">أُضيف إلى الفريق، لكن إنشاء الحسابات من البرنامج مغلق في Firebase. أنشئ حسابه مرة واحدة من Firebase ← Authentication ← Users ← <b>Add user</b> بالبريد <b dir="ltr">${esc(mail)}</b> وكلمة المرور <b dir="ltr">${esc(made.pw)}</b>، ثم أرسل له الرسالة.</div>`
+      : /ADMIN_ONLY|OPERATION_NOT_ALLOWED/.test(made.code) ? `<div class="note warn">أُضيف إلى الفريق، لكن إنشاء الحسابات من البرنامج مغلق في Firebase. أنشئ حسابه مرة واحدة من Firebase ← Authentication ← Users ← <b>Add user</b> بالعنوان <b dir="ltr">${esc(mail)}</b> وكلمة المرور <b dir="ltr">${esc(made.pw)}</b>، ثم أرسل له الرسالة.</div>`
       : `<div class="note warn">أُضيف إلى الفريق، وتعذّر إنشاء حساب الدخول (${esc(made.code)}). أنشئه من Firebase ← Authentication ← Users ← Add user.</div>`;
     $("#tm_out").innerHTML = `${state}<textarea readonly rows="6" style="width:100%;margin-top:8px">${esc(msg)}</textarea>
       <div class="actions"><button class="btn" type="button" id="tm_cp">نسخ الرسالة</button><a class="btn ghost" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(msg)}">إرسال واتساب</a></div>`;
