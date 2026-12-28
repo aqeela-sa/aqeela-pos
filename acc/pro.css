@@ -424,3 +424,9 @@
 @media (min-width:640px){.fl .fl-hand{grid-template-columns:2fr 1fr 1fr auto}.fl .fl-hand #fh_n,.fl .fl-hand .btn{grid-column:auto}}
 .fl .fl-h{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
 .fl .fl-pick{width:100%;min-height:48px;padding:8px 4px;border:0;border-bottom:1px solid var(--line);background:none;color:inherit;font:inherit;text-align:start;cursor:pointer}
+.fl .fl-pay{display:grid;gap:8px}.fl .fl-pl{font-size:14px;color:var(--muted);font-weight:600}
+.fl .fl-pm{display:grid;grid-template-columns:repeat(5,1fr);gap:6px}.fl .fl-pm button,.fl .fl-chips button{min-height:46px;border:1px solid var(--line);border-radius:12px;background:var(--card);color:var(--ink);font:inherit;font-size:15px;font-weight:600;padding:0 4px;cursor:pointer}
+.fl .fl-pm button.on,.fl .fl-chips button.on{background:var(--ink);color:var(--card);border-color:var(--ink)}
+.fl .fl-chips{display:flex;flex-wrap:wrap;gap:8px}.fl .fl-chips button{padding:0 14px}
+.fl .fl-g.fl-g2{grid-template-columns:1fr 1fr}
+.fl .fl-r .fl-st input.fl-n{width:120px}
