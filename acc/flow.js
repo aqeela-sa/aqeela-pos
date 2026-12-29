@@ -571,7 +571,7 @@ function flAcct(){
         ${p.recv && !flRead() ? `<div class="fl-g"><label>رقم الفاتورة<input data-no="${p.id}:${b.id}" maxlength="40" autocomplete="off" value="${esc(d.no[b.id] || "")}"></label><label>تاريخ الفاتورة<input data-dt="${p.id}:${b.id}" type="date" max="${today()}" value="${esc(d.date[b.id] || flDay(p))}"></label><label>التصنيف<select data-cat="${p.id}:${b.id}">${opts(S.settings.categories, cat, "اختر التصنيف")}</select></label></div>
         ${flPayHtml("A|" + p.id + "|" + b.id, d.pay[b.id], flBillSum(b), own)}
         <label class="fl-ck"><input type="checkbox" data-ck="${p.id}:${b.id}" ${d.ok[b.id] ? "checked" : ""}> المبلغ مطابق للفاتورة الورقية</label>` : ""}</div>`; }).join("")}
-      ${p.recv && !flRead() ? `<div class="fl-two"><button class="btn fl-big" type="button" data-post="${p.id}" ${(p.bills || []).every(b => d.ok[b.id]) && !S.flPosting ? "" : "disabled"}>${d.dup ? "تسجيل رغم التشابه" : "اعتماد التسجيل"}</button><button class="btn ghost fl-big" type="button" data-aret="${p.id}">إرجاع للمشتري</button></div><p class="small muted" style="margin:0">لا يدخل المبلغ في الحسابات إلا بعد الاعتماد.</p>` : ""}</div>`; }).join("")}`;
+      ${p.recv && !flRead() ? `<div class="fl-two"><button class="btn fl-big" type="button" data-post="${p.id}" ${(p.bills || []).every(b => d.ok[b.id]) && !S.flPosting ? "" : "disabled"}>${d.dup ? "تسجيل رغم التشابه" : "اعتماد التسجيل"}</button><button class="btn ghost fl-big" type="button" data-aret="${p.id}">إرجاع للمشتري</button></div><p class="small muted" style="margin:0">لا يدخل المبلغ في الحسابات إلا بعد الاعتماد، ويُسجّل ضمن مصاريف الإنتاج.</p>` : ""}</div>`; }).join("")}`;
   return [html, el => {
     const two = v => v.split(":"), get = id => flAll().find(x => x.id === id);
     el.querySelectorAll("[data-pics]").forEach(async box => { const [a, b] = two(box.dataset.pics), bill = ((get(a) || {}).bills || []).find(x => x.id === b); if (!bill || !n(bill.att)) return;
@@ -604,12 +604,13 @@ async function flPost(p, btn){
   let ok = true;
   try {
     for (const x of J){
-      const prod = (S.settings.productionCategories || []).includes(x.cat), k = pgOfCat(x.cat), tot = flBillSum(x.b);
+      /* the owner's rule: whatever is bought through these screens is a production cost, whatever its category */
+      const k = pgOfCat(x.cat), tot = flBillSum(x.b);
       const L = x.b.lines.map(l => ({...(p.lines.find(z => z.id === l.l) || {}), q:n(l.q), a:r2(n(l.a))}));
-      const data = {date:x.date, no:x.no, supplier:x.b.supplier, category:x.cat, beforeTax:tot, vat:null, ...(cus => ({pay:cus ? "مقسّمة" : x.pay.pay, pays:cus ? [{m:"من العهدة", a:tot, who:x.pay.who}] : x.pay.pays ? x.pay.pays.map(z => z.m === "من العهدة" ? {...z, who:x.pay.who} : z) : null}))(x.pay.pay === "من العهدة" && buyerKey(x.pay.who) !== buyerKey(buyer)), status:"مدفوعة", production:prod, pgroup:prod ? k : null, buyer, cashDate:x.cashDate, qty:null, unit:null, po:null, split:null, flow:p.id,
+      const data = {date:x.date, no:x.no, supplier:x.b.supplier, category:x.cat, beforeTax:tot, vat:null, ...(cus => ({pay:cus ? "مقسّمة" : x.pay.pay, pays:cus ? [{m:"من العهدة", a:tot, who:x.pay.who}] : x.pay.pays ? x.pay.pays.map(z => z.m === "من العهدة" ? {...z, who:x.pay.who} : z) : null}))(x.pay.pay === "من العهدة" && buyerKey(x.pay.who) !== buyerKey(buyer)), status:"مدفوعة", production:true, pgroup:k, buyer, cashDate:x.cashDate, qty:null, unit:null, po:null, split:null, flow:p.id,
         items:(it => it.length ? it : null)(L.filter(l => l.ing).map(l => ({ing:l.ing, q:Math.round(l.q * (n(l.f) || 1) * 1000) / 1000, a:l.a}))),
-        lines:prod ? L.map(l => ({d:l.name, q:l.q, u:l.unit || "وحدة", k, a:l.a, ...(l.ing ? {ing:l.ing} : {})})) : null,
-        notes:`${p.direct ? "شراء مباشر" : "طلب شراء"} رقم ${p.no}${prod ? "" : " · " + L.map(l => `${l.name} ${flQ(l.q)} ${l.unit || ""}`.trim()).join("، ")}`, att:n(x.b.att)};
+        lines:L.map(l => ({d:l.name, q:l.q, u:l.unit || "وحدة", k, a:l.a, ...(l.ing ? {ing:l.ing} : {})})),
+        notes:`${p.direct ? "شراء مباشر" : "طلب شراء"} رقم ${p.no}`, att:n(x.b.att)};
       if (!(ok = await recWrite("invoices", x.iid, data, null, ""))) break;
       if (!(ok = await syncInvCus(x.iid, data))) break;
       /* the pictures move to the invoice, so they open from the invoices page too */
